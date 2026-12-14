@@ -2,28 +2,30 @@
 	"schemaVersion": 1,
 	"id": "slide_show",
 	"version": "${version}",
-	"name": "Slideshow",
-	"description": "This is an example description! Tell everyone what your mod is about!",
+	"name": "Slide Show",
+	"description": "Minecraft mod, adding a projector that can display online images.",
 	"authors": [
-		"Me!"
+		"TeaConMC", "BloCamLimb", "3TUSK", "ustc-zzzz", "Jonathan", "zbx1425","AIDA64S"
 	],
 	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
+		"homepage": "https://modrinth.com/mod/slideshow-fabric",
+		"sources": "https://github.com/AIDA64S/Slideshow"
 	},
-	"license": "CC0-1.0",
-	"icon": "assets/slide_show/icon.png",
+	"license": "BSD-3-Clause",
+	"icon": "icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": [
 			"org.teacon.slides.Slideshow"
 		],
 		"client": [
-			"org.teacon.slides.client.SlideshowClient"
+			"org.teacon.slides.SlideshowClient"
+		],
+		"modmenu": [
+			"org.teacon.slides.SlideshowMenu"
 		]
 	},
 	"mixins": [
-		"slide_show.mixins.json",
 		{
 			"config": "slide_show.client.mixins.json",
 			"environment": "client"

@@ -1,0 +1,33 @@
+package org.teacon.slides;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.minecraft.client.core.registries.BuiltInClientRegistries;
+import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.core.Registry;
+import org.teacon.slides.config.Config;
+import org.teacon.slides.projector.ProjectorBlockEntity;
+import org.teacon.slides.projector.ProjectorContainerMenu;
+import org.teacon.slides.renderer.ProjectorRenderState;
+import org.teacon.slides.renderer.ProjectorRenderer;
+import org.teacon.slides.renderer.SlideState;
+import org.teacon.slides.screen.ProjectorScreen;
+
+public final class SlideshowClient implements ClientModInitializer {
+    @Override
+    public void onInitializeClient() {
+        BlockEntityRendererProvider<ProjectorBlockEntity, ProjectorRenderState> rendererProvider = context -> new ProjectorRenderer();
+        Registry.register(BuiltInClientRegistries.BLOCK_ENTITY_RENDERER, Slideshow.id("projector"), rendererProvider);
+
+        MenuScreens.ScreenConstructor<ProjectorContainerMenu, ProjectorScreen> screenConstructor = ProjectorScreen::new;
+        Registry.register(BuiltInClientRegistries.MENU_SCREEN, Slideshow.id("projector"), screenConstructor);
+
+        ClientTickEvents.START_CLIENT_TICK.register(SlideState::tick);
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlideState.onPlayerLeft());
+
+        Config.refreshProperties();
+    }
+}

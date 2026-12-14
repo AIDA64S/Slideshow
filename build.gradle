@@ -1,14 +1,21 @@
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'com.gradleup.shadow' version '9.6.1'
 	id 'maven-publish'
 }
 
 repositories {
-	// Add repositories to retrieve artifacts from in here.
-	// You should only use this when depending on other mods because
-	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
-	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
-	// for more information about repositories.
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
 }
 
 loom {
@@ -22,6 +29,11 @@ loom {
 	}
 }
 
+configurations {
+	shadowImplementation
+	implementation.extendsFrom shadowImplementation
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
@@ -29,6 +41,19 @@ dependencies {
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Sodium & Iris (for compilation and dev runtime, not bundled into the jar)
+	implementation "maven.modrinth:AANobbMI:Q5eO2uNw"
+	implementation "maven.modrinth:YL57xq9U:ZPKMScvh"
+
+	// ModMenu integration (for compilation and dev runtime, not bundled into the jar)
+	implementation "maven.modrinth:mOgUt4GM:hlDwy5VJ"
+
+	// Bundled (relocated for the HTTP cache) into the final mod jar
+	shadowImplementation "org.apache.httpcomponents:httpclient-cache:4.5.14"
+	shadowImplementation "org.sejda.imageio:webp-imageio:0.1.6"
+
+	compileOnly "com.github.spotbugs:spotbugs-annotations:4.8.5"
 }
 
 processResources {
@@ -57,10 +82,28 @@ java {
 jar {
 	def projectName = project.name
 	inputs.property "projectName", projectName
+	archiveClassifier = "slim"
 
 	from("LICENSE") {
 		rename { "${it}_$projectName"}
 	}
+}
+
+shadowJar {
+	configurations = [project.configurations.shadowImplementation]
+	from sourceSets.main.output
+	from sourceSets.client.output
+	archiveClassifier = ""
+	relocate "org.apache.http.client.cache", "org.teacon.slides.http.client.cache"
+	relocate "org.apache.http.impl.client.cache", "org.teacon.slides.http.impl.client.cache"
+	def projectName = project.name
+	from("LICENSE") {
+		rename { "${it}_$projectName"}
+	}
+}
+
+tasks.named("assemble") {
+	dependsOn tasks.named("shadowJar")
 }
 
 // configure the maven publication

@@ -1,0 +1,65 @@
+package org.teacon.slides.texture;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureManager;
+import net.minecraft.client.renderer.texture.TextureResources;
+import net.minecraft.resources.Identifier;
+import org.teacon.slides.Slideshow;
+
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Shared helpers for GPU-backed slide textures.
+ * All methods must be called on the render thread.
+ */
+final class SlideTextures {
+    private static final AtomicInteger NEXT_ID = new AtomicInteger();
+
+    private SlideTextures() {
+    }
+
+    static Identifier nextIdentifier() {
+        return Identifier.fromNamespaceAndPath(Slideshow.ID, "dynamic/slide_" + NEXT_ID.getAndIncrement());
+    }
+
+    static GpuSampler createSampler(FilterMode minFilter, FilterMode magFilter, boolean mipmaps) {
+        // Arguments: addressU, addressV, minFilter, magFilter, useMipmaps
+        return RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
+                minFilter, magFilter, mipmaps);
+    }
+
+    static GpuTexture createTexture(String label, int width, int height, int mipLevels) {
+        GpuDevice device = RenderSystem.getDevice();
+        return device.createTexture(label, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                GpuFormat.RGBA8_UNORM, width, height, 1, mipLevels);
+    }
+
+    static void upload(CommandEncoder encoder, NativeImage image, GpuTexture texture, int mipLevel) {
+        image.writeToGpuTexture(encoder, texture, mipLevel, 0, 0, 0);
+    }
+
+    static RenderType register(Identifier identifier, TextureResources resources) {
+        TextureManager textureManager = Minecraft.getInstance().getTextureManager();
+        textureManager.registerProvider(identifier, new ExternalTextureProvider(resources));
+        return RenderTypes.entityTranslucent(identifier);
+    }
+
+    static void release(Identifier identifier, TextureResources resources) {
+        Minecraft.getInstance().getTextureManager().release(identifier);
+        if (resources != null) {
+            resources.close();
+        }
+    }
+}
