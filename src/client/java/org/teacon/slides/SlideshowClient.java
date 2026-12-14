@@ -3,6 +3,7 @@ package org.teacon.slides;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.core.registries.BuiltInClientRegistries;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
@@ -14,6 +15,7 @@ import org.teacon.slides.renderer.ProjectorRenderState;
 import org.teacon.slides.renderer.ProjectorRenderer;
 import org.teacon.slides.renderer.SlideState;
 import org.teacon.slides.screen.ProjectorScreen;
+import org.teacon.slides.texture.SlideDecodeService;
 
 public final class SlideshowClient implements ClientModInitializer {
     @Override
@@ -25,6 +27,8 @@ public final class SlideshowClient implements ClientModInitializer {
         Registry.register(BuiltInClientRegistries.MENU_SCREEN, Slideshow.id("projector"), screenConstructor);
 
         ClientTickEvents.START_CLIENT_TICK.register(SlideState::tick);
+
+        LevelRenderEvents.AFTER_RENDER_PASS.register(context -> SlideDecodeService.processUploads());
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlideState.onPlayerLeft());
 

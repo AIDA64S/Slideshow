@@ -8,7 +8,12 @@ public interface TextureProvider extends AutoCloseable {
     int MAX_TEXTURE_SIZE = 4096;
 
     @Nonnull
-    RenderType updateAndGet(long tick, float partialTick);
+    RenderType updateAndGet(long tick, float partialTick, boolean allowOpaque);
+
+    @Nonnull
+    default RenderType updateAndGet(long tick, float partialTick) {
+        return updateAndGet(tick, partialTick, false);
+    }
 
     int getWidth();
 

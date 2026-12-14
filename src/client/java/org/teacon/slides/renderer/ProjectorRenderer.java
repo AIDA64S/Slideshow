@@ -13,8 +13,6 @@ import org.teacon.slides.projector.ProjectorBlock;
 import org.teacon.slides.projector.ProjectorBlockEntity;
 import org.teacon.slides.slide.Slide;
 
-import javax.annotation.Nonnull;
-
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED;
 
 public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEntity, ProjectorRenderState> {
@@ -71,21 +69,17 @@ public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlo
             return;
         }
 
+        state.updateTransformCache(state.blockPos);
+        if (camera.isFrustumCaptured && camera.cullFrustum != null
+                && !camera.cullFrustum.isVisible(state.worldBounds())) {
+            return;
+        }
+
         poseStack.pushPose();
-        transformToSlideSpace(poseStack, state);
+        poseStack.mulPose(state.localTransform());
         state.slide.submit(poseStack, collector, state.width, state.height, state.color,
                 state.front, state.back, SlideState.getAnimationTick(), state.partialTick);
         poseStack.popPose();
-    }
-
-    private static void transformToSlideSpace(PoseStack poseStack, ProjectorRenderState state) {
-        poseStack.translate(0.5f, 0.5f, 0.5f);
-        poseStack.rotate(state.facing.getRotation());
-        poseStack.translate(0.0f, 0.5f, 0.0f);
-        poseStack.mulPose(state.rotation.matrix());
-        poseStack.translate(-0.5f, 0.0f, 0.5f - state.height);
-        poseStack.translate(state.offsetX, -state.offsetZ, state.offsetY);
-        poseStack.scale(state.width, 1.0f, state.height);
     }
 
     @Override

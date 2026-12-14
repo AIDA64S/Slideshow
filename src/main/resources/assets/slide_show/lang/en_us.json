@@ -20,5 +20,15 @@
   "gui.slide_show.config.proxy_switch_off": "Disable",
   "gui.slide_show.config.host": "Host",
   "gui.slide_show.config.port": "Port",
-  "gui.slide_show.config.view_distance": "Max View Distance"
+  "gui.slide_show.config.view_distance": "Max View Distance",
+  "gui.slide_show.config.async_decode": "Experimental Multithreaded Decode",
+  "gui.slide_show.config.async_decode_on": "Enable",
+  "gui.slide_show.config.async_decode_off": "Disable",
+  "gui.slide_show.config.async_decode_threads": "Decode Thread Pool Size",
+  "gui.slide_show.config.async_decode_memory": "Decode Off-Heap Memory Limit (MB)",
+  "gui.slide_show.config.async_decode_threshold": "Async Decode Pixel Threshold",
+  "gui.slide_show.config.max_texture_size": "Max Static Texture Size",
+  "gui.slide_show.config.gpu_mipmap": "Experimental GPU Mipmap Generation",
+  "gui.slide_show.config.gpu_mipmap_on": "Enable",
+  "gui.slide_show.config.gpu_mipmap_off": "Disable"
 }

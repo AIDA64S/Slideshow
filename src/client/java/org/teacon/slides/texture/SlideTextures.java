@@ -41,9 +41,13 @@ final class SlideTextures {
     }
 
     static GpuTexture createTexture(String label, int width, int height, int mipLevels) {
+        return createTexture(label, width, height, mipLevels,
+                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING);
+    }
+
+    static GpuTexture createTexture(String label, int width, int height, int mipLevels, int usage) {
         GpuDevice device = RenderSystem.getDevice();
-        return device.createTexture(label, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                GpuFormat.RGBA8_UNORM, width, height, 1, mipLevels);
+        return device.createTexture(label, usage, GpuFormat.RGBA8_UNORM, width, height, 1, mipLevels);
     }
 
     static void upload(CommandEncoder encoder, NativeImage image, GpuTexture texture, int mipLevel) {
@@ -54,6 +58,10 @@ final class SlideTextures {
         TextureManager textureManager = Minecraft.getInstance().getTextureManager();
         textureManager.registerProvider(identifier, new ExternalTextureProvider(resources));
         return RenderTypes.entityTranslucent(identifier);
+    }
+
+    static RenderType opaqueRenderType(Identifier identifier) {
+        return RenderTypes.entityCutout(identifier);
     }
 
     static void release(Identifier identifier, TextureResources resources) {

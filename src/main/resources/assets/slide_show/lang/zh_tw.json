@@ -20,5 +20,15 @@
   "gui.slide_show.config.proxy_switch_off": "停用",
   "gui.slide_show.config.host": "主機位址",
   "gui.slide_show.config.port": "連接埠號",
-  "gui.slide_show.config.view_distance": "最大可視距離"
+  "gui.slide_show.config.view_distance": "最大可視距離",
+  "gui.slide_show.config.async_decode": "多執行緒解碼（實驗性）",
+  "gui.slide_show.config.async_decode_on": "啟用",
+  "gui.slide_show.config.async_decode_off": "停用",
+  "gui.slide_show.config.async_decode_threads": "解碼執行緒池大小",
+  "gui.slide_show.config.async_decode_memory": "解碼堆外記憶體上限（MB）",
+  "gui.slide_show.config.async_decode_threshold": "非同步解碼像素閾值",
+  "gui.slide_show.config.max_texture_size": "靜態圖最大紋理尺寸",
+  "gui.slide_show.config.gpu_mipmap": "GPU 產生 Mipmap（實驗性）",
+  "gui.slide_show.config.gpu_mipmap_on": "啟用",
+  "gui.slide_show.config.gpu_mipmap_off": "停用"
 }

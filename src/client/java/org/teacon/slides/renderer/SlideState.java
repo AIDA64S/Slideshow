@@ -6,21 +6,18 @@ import org.teacon.slides.cache.ImageCache;
 import org.teacon.slides.slide.IconSlide;
 import org.teacon.slides.slide.ImageSlide;
 import org.teacon.slides.slide.Slide;
-import org.teacon.slides.texture.AnimatedTextureProvider;
-import org.teacon.slides.texture.GIFDecoder;
-import org.teacon.slides.texture.StaticTextureProvider;
+import org.teacon.slides.texture.SlideDecodeService;
 import org.teacon.slides.texture.TextureProvider;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.net.URI;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class SlideState {
-    private static final Executor RENDER_EXECUTOR = r -> Minecraft.getInstance().execute(r);
     private static final AtomicReference<ConcurrentHashMap<String, SlideState>> sCache;
 
     static {
@@ -36,6 +33,8 @@ public final class SlideState {
 
 
     public static void tick(Minecraft minecraft) {
+        // Fallback drain for the paced GPU upload queue (normally drained after each frame render pass).
+        SlideDecodeService.processUploads();
         if (!minecraft.isPaused()) {
             if (++animationTick % 20 == 0) {
                 ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
@@ -56,7 +55,10 @@ public final class SlideState {
     public static void onPlayerLeft() {
         Minecraft.getInstance().execute(() -> {
             ConcurrentHashMap<String, SlideState> map = sCache.getAndSet(new ConcurrentHashMap<>());
-            map.values().forEach(s -> s.mSlide.close());
+            map.values().forEach(s -> {
+                s.cancelLoading();
+                s.mSlide.close();
+            });
             Slideshow.LOGGER.debug("Release {} slide images", map.size());
             map.clear();
         });
@@ -70,12 +72,19 @@ public final class SlideState {
         if (location.isEmpty()) {
             return null;
         }
-        return sCache.getAcquire().computeIfAbsent(location, SlideState::new).getWithUpdate();
+        ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
+        SlideState state = map.get(location);
+        if (state == null) {
+            state = map.computeIfAbsent(location, SlideState::new);
+        }
+        return state.getWithUpdate();
     }
 
 
     private Slide mSlide;
     private State mState;
+    private final AtomicReference<CompletableFuture<TextureProvider>> mPendingTexture = new AtomicReference<>();
+    private volatile boolean mCancelled;
 
     private int mCounter;
 
@@ -89,25 +98,50 @@ public final class SlideState {
             mSlide = Slide.loading();
             mState = State.LOADING;
             mCounter = RECYCLE_SECONDS;
-            ImageCache.getInstance().getResource(uri, true).thenCompose(SlideState::createTexture)
-                    .thenAccept(textureProvider -> {
-                        if (mState == State.LOADING) {
-                            mSlide = Slide.make(textureProvider);
-                            mState = State.LOADED;
-                        } else {
-                            // timeout
-                            assert mState == State.LOADED;
-                            Minecraft.getInstance().execute(textureProvider::close);
-                        }
-                    }).exceptionally(e -> {
-                        Minecraft.getInstance().execute(() -> {
-                            assert mState == State.LOADING;
-                            mSlide = Slide.failed();
-                            mState = State.FAILED;
-                            mCounter = RETRY_INTERVAL_SECONDS;
-                        });
-                        return null;
-                    });
+            ImageCache.getInstance().getResource(uri, true).thenCompose(data -> {
+                if (mCancelled) {
+                    return CompletableFuture.failedFuture(new CancellationException("Slide removed"));
+                }
+                CompletableFuture<TextureProvider> future = SlideDecodeService.createTexture(data);
+                mPendingTexture.set(future);
+                if (mCancelled) {
+                    if (mPendingTexture.compareAndSet(future, null)) {
+                        future.cancel(false);
+                    }
+                    return CompletableFuture.failedFuture(new CancellationException("Slide removed"));
+                }
+                return future;
+            }).thenAccept(textureProvider -> {
+                mPendingTexture.set(null);
+                if (mState == State.LOADING) {
+                    mSlide = Slide.make(textureProvider);
+                    mState = State.LOADED;
+                } else {
+                    // timeout or cancellation
+                    Minecraft.getInstance().execute(textureProvider::close);
+                }
+            }).exceptionally(e -> {
+                mPendingTexture.set(null);
+                Minecraft.getInstance().execute(() -> {
+                    if (mState == State.LOADING) {
+                        mSlide = Slide.failed();
+                        mState = State.FAILED;
+                        mCounter = RETRY_INTERVAL_SECONDS;
+                    }
+                });
+                return null;
+            });
+        }
+    }
+
+    private void cancelLoading() {
+        mCancelled = true;
+        if (mState == State.LOADING) {
+            mState = State.LOADED;
+        }
+        CompletableFuture<TextureProvider> future = mPendingTexture.getAndSet(null);
+        if (future != null) {
+            future.cancel(false);
         }
     }
 
@@ -128,7 +162,7 @@ public final class SlideState {
                 } else if (mState == State.LOADING) {
                     assert mSlide == Slide.loading();
                     // timeout
-                    mState = State.LOADED;
+                    cancelLoading();
                 } else {
                     assert mSlide instanceof IconSlide;
                     assert mState == State.FAILED;
@@ -153,9 +187,7 @@ public final class SlideState {
 
     @Nonnull
     private static CompletableFuture<TextureProvider> createTexture(byte[] data) {
-        return CompletableFuture.supplyAsync(GIFDecoder.checkMagic(data)
-                ? () -> new AnimatedTextureProvider(data)
-                : () -> new StaticTextureProvider(data), RENDER_EXECUTOR);
+        return SlideDecodeService.createTexture(data);
     }
 
     public enum State {
