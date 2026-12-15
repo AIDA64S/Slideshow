@@ -1,6 +1,7 @@
 package org.teacon.slides;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
@@ -8,6 +9,7 @@ import net.minecraft.client.core.registries.BuiltInClientRegistries;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.core.Registry;
+import org.teacon.slides.cache.ImageCache;
 import org.teacon.slides.config.Config;
 import org.teacon.slides.projector.ProjectorBlockEntity;
 import org.teacon.slides.projector.ProjectorContainerMenu;
@@ -31,6 +33,7 @@ public final class SlideshowClient implements ClientModInitializer {
         LevelRenderEvents.AFTER_RENDER_PASS.register(context -> SlideDecodeService.processUploads());
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlideState.onPlayerLeft());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> ImageCache.shutdown());
 
         Config.refreshProperties();
     }
