@@ -2,8 +2,8 @@ package org.teacon.slides.texture;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -23,11 +23,14 @@ public final class AnimatedTextureProvider implements TextureProvider {
 
     private final GIFDecoder mDecoder;
     private final Identifier mIdentifier;
+    private final int mWidth;
+    private final int mHeight;
     private final boolean mAsync;
     private final SlideDecodeService.MemoryReservation mReservation;
     private volatile NativeImage mImage;
     private TextureResources mResources;
-    private RenderType mRenderType;
+    private final RenderType mRenderType;
+    private final RenderType mLowAlphaRenderType;
     private volatile boolean mClosed;
 
     // State used only in asynchronous mode
@@ -46,20 +49,28 @@ public final class AnimatedTextureProvider implements TextureProvider {
         this.mAsync = false;
         this.mReservation = null;
         this.mIdentifier = SlideTextures.nextIdentifier();
+        GpuTexture texture = null;
+        GpuTextureView view = null;
         try {
             if (data.length >= 10) {
                 int headerWidth = (data[6] & 0xFF) | ((data[7] & 0xFF) << 8);
                 int headerHeight = (data[8] & 0xFF) | ((data[9] & 0xFF) << 8);
-                if (headerWidth > MAX_TEXTURE_SIZE || headerHeight > MAX_TEXTURE_SIZE) {
+                if (headerWidth == 0 || headerHeight == 0
+                        || headerWidth > MAX_TEXTURE_SIZE || headerHeight > MAX_TEXTURE_SIZE) {
                     throw new IOException("Image is too big: " + headerWidth + "x" + headerHeight);
                 }
             }
             this.mDecoder = new GIFDecoder(ByteBuffer.wrap(data), gRenderThreadDecoder);
             final int width = this.mDecoder.getScreenWidth();
             final int height = this.mDecoder.getScreenHeight();
+            if (width <= 0 || height <= 0) {
+                throw new IOException("Invalid image dimensions: " + width + "x" + height);
+            }
             if (width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE) {
                 throw new IOException("Image is too big: " + width + "x" + height);
             }
+            this.mWidth = width;
+            this.mHeight = height;
 
             this.mImage = new NativeImage(width, height, true);
             ByteBuffer pixels = this.mImage.getPixelBytes();
@@ -67,42 +78,51 @@ public final class AnimatedTextureProvider implements TextureProvider {
             this.mFrameDelayTime = this.mDecoder.decodeNextFrame(pixels);
 
             GpuDevice device = RenderSystem.getDevice();
-            GpuTexture texture = SlideTextures.createTexture("Slideshow GIF " + this.mIdentifier, width, height, 1);
-            GpuTextureView view = device.createTextureView(texture);
-            GpuSampler sampler = SlideTextures.createSampler(FilterMode.LINEAR, FilterMode.NEAREST, false);
+            texture = SlideTextures.createTexture("Slideshow GIF " + this.mIdentifier, width, height);
+            view = device.createTextureView(texture);
+            GpuSampler sampler = SlideTextures.createSampler(FilterMode.NEAREST, false);
             this.mImage.writeToGpuTexture(device.createCommandEncoder(), texture);
 
             this.mResources = new TextureResources(texture, view, sampler);
+            texture = null;
+            view = null;
             this.mRenderType = SlideTextures.register(this.mIdentifier, this.mResources);
+            this.mLowAlphaRenderType = SlideRenderTypes.lowAlpha(this.mIdentifier);
         } catch (Throwable t) {
+            SlideTextures.cleanupGpuResources(null, view, texture);
             this.close();
             throw new CompletionException(t);
         }
     }
 
     private AnimatedTextureProvider(Identifier identifier, GIFDecoder decoder, NativeImage image,
-                                    long firstFrameDelay, TextureResources resources, RenderType renderType,
-                                    SlideDecodeService.MemoryReservation reservation) {
+                                    int width, int height, long firstFrameDelay, TextureResources resources,
+                                    RenderType renderType, SlideDecodeService.MemoryReservation reservation) {
         this.mAsync = true;
         this.mReservation = reservation;
         this.mIdentifier = identifier;
         this.mDecoder = decoder;
+        this.mWidth = width;
+        this.mHeight = height;
         this.mImage = image;
         this.mFrameDelayTime = firstFrameDelay;
         this.mResources = resources;
         this.mRenderType = renderType;
+        this.mLowAlphaRenderType = SlideRenderTypes.lowAlpha(identifier);
     }
 
     static AnimatedTextureProvider createUploaded(Identifier identifier, GIFDecoder decoder, NativeImage image,
                                                   long firstFrameDelay, TextureResources resources,
                                                   RenderType renderType, SlideDecodeService.MemoryReservation reservation) {
-        return new AnimatedTextureProvider(identifier, decoder, image, firstFrameDelay,
-                resources, renderType, reservation);
+        return new AnimatedTextureProvider(identifier, decoder, image,
+                decoder.getScreenWidth(), decoder.getScreenHeight(),
+                firstFrameDelay, resources, renderType, reservation);
     }
 
     @Nonnull
     @Override
-    public RenderType updateAndGet(long tick, float partialTick, boolean allowOpaque) {
+    public RenderType updateAndGet(long tick, float partialTick, int alpha) {
+        final RenderType renderType = SlideRenderTypes.isLowAlpha(alpha) ? mLowAlphaRenderType : mRenderType;
         long timeMillis = (long) ((tick + partialTick) * 50);
         if (!mAsync) {
             if (mFrameStartTime == 0) {
@@ -121,11 +141,11 @@ public final class AnimatedTextureProvider implements TextureProvider {
                 // Don't skip frames if FPS is low
                 mFrameStartTime = timeMillis;
             }
-            return mRenderType;
+            return renderType;
         }
 
         if (mClosed) {
-            return mRenderType;
+            return renderType;
         }
         if (mFrameStartTime == 0) {
             mFrameStartTime = timeMillis;
@@ -150,7 +170,7 @@ public final class AnimatedTextureProvider implements TextureProvider {
                 scheduleNextFrameDecode();
             }
         }
-        return mRenderType;
+        return renderType;
     }
 
     private void scheduleNextFrameDecode() {
@@ -224,12 +244,12 @@ public final class AnimatedTextureProvider implements TextureProvider {
 
     @Override
     public int getWidth() {
-        return mDecoder.getScreenWidth();
+        return mWidth;
     }
 
     @Override
     public int getHeight() {
-        return mDecoder.getScreenHeight();
+        return mHeight;
     }
 
     @Override

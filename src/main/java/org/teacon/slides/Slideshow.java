@@ -35,7 +35,7 @@ public final class Slideshow implements ModInitializer {
             new Item.Properties().setId(PROJECTOR_ITEM_KEY).useBlockDescriptionPrefix());
 
     public static final ExtendedMenuType<ProjectorContainerMenu, OpenMenuPayload> PROJECTOR_MENU =
-            new ExtendedMenuType<>((syncId, inventory, data) -> new ProjectorContainerMenu(syncId, data), OpenMenuPayload.OPEN_MENU);
+            new ExtendedMenuType<>((syncId, _, data) -> new ProjectorContainerMenu(syncId, data), OpenMenuPayload.OPEN_MENU);
 
     public static Identifier id(String path) {
         return Identifier.fromNamespaceAndPath(ID, path);

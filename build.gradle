@@ -1,124 +1,112 @@
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
-	id 'com.gradleup.shadow' version '9.6.1'
-	id 'maven-publish'
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'com.gradleup.shadow' version '9.6.1'
+    id 'maven-publish'
 }
 
 repositories {
-	exclusiveContent {
-		forRepository {
-			maven {
-				name = "Modrinth"
-				url = "https://api.modrinth.com/maven"
-			}
-		}
-		filter {
-			includeGroup "maven.modrinth"
-		}
-	}
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter {
+            includeGroup "maven.modrinth"
+        }
+    }
 }
 
 loom {
-	splitEnvironmentSourceSets()
+    splitEnvironmentSourceSets()
 
-	mods {
-		"slide_show" {
-			sourceSet sourceSets.main
-			sourceSet sourceSets.client
-		}
-	}
+    mods {
+        "slide_show" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
 }
 
 configurations {
-	shadowImplementation
-	implementation.extendsFrom shadowImplementation
+    shadowImplementation
+    implementation.extendsFrom shadowImplementation
 }
 
 dependencies {
-	// To change the versions see the gradle.properties file
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
 
-	// Fabric API. This is technically optional, but you probably want it anyway.
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    // Sodium
+    implementation "maven.modrinth:AANobbMI:Q5eO2uNw"
+    // Iris
+    implementation "maven.modrinth:YL57xq9U:ZPKMScvh"
+    // ModMenu
+    implementation "maven.modrinth:mOgUt4GM:hlDwy5VJ"
 
-	// Sodium & Iris (for compilation and dev runtime, not bundled into the jar)
-	implementation "maven.modrinth:AANobbMI:Q5eO2uNw"
-	implementation "maven.modrinth:YL57xq9U:ZPKMScvh"
+    shadowImplementation "org.apache.httpcomponents:httpclient-cache:4.5.14"
+    shadowImplementation "org.sejda.imageio:webp-imageio:0.1.6"
 
-	// ModMenu integration (for compilation and dev runtime, not bundled into the jar)
-	implementation "maven.modrinth:mOgUt4GM:hlDwy5VJ"
-
-	// Bundled (relocated for the HTTP cache) into the final mod jar
-	shadowImplementation "org.apache.httpcomponents:httpclient-cache:4.5.14"
-	shadowImplementation "org.sejda.imageio:webp-imageio:0.1.6"
-
-	compileOnly "com.github.spotbugs:spotbugs-annotations:4.8.5"
+    compileOnly "com.github.spotbugs:spotbugs-annotations:4.8.5"
 }
 
 processResources {
-	def version = project.version
-	inputs.property "version", version
+    def version = project.version
+    inputs.property "version", version
 
-	filesMatching("fabric.mod.json") {
-		expand "version": version
-	}
+    filesMatching("fabric.mod.json") {
+        expand "version": version
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
+    it.options.release = 25
 }
 
 java {
-	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-	// if it is present.
-	// If you remove this line, sources will not be generated.
-	withSourcesJar()
+    withSourcesJar()
 
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
 }
 
 jar {
-	def projectName = project.name
-	inputs.property "projectName", projectName
-	archiveClassifier = "slim"
+    def projectName = project.name
+    inputs.property "projectName", projectName
+    archiveClassifier = "slim"
 
-	from("LICENSE") {
-		rename { "${it}_$projectName"}
-	}
+    from("LICENSE") {
+        rename { "${it}_$projectName" }
+    }
 }
 
 shadowJar {
-	configurations = [project.configurations.shadowImplementation]
-	from sourceSets.main.output
-	from sourceSets.client.output
-	archiveClassifier = ""
-	relocate "org.apache.http.client.cache", "org.teacon.slides.http.client.cache"
-	relocate "org.apache.http.impl.client.cache", "org.teacon.slides.http.impl.client.cache"
-	def projectName = project.name
-	from("LICENSE") {
-		rename { "${it}_$projectName"}
-	}
+    configurations = [project.configurations.shadowImplementation]
+    from sourceSets.main.output
+    from sourceSets.client.output
+    archiveClassifier = ""
+    relocate "org.apache.http.client.cache", "org.teacon.slides.http.client.cache"
+    relocate "org.apache.http.impl.client.cache", "org.teacon.slides.http.impl.client.cache"
+    def projectName = project.name
+    from("LICENSE") {
+        rename { "${it}_$projectName" }
+    }
 }
 
 tasks.named("assemble") {
-	dependsOn tasks.named("shadowJar")
+    dependsOn tasks.named("shadowJar")
 }
 
 // configure the maven publication
 publishing {
-	publications {
-		create("mavenJava", MavenPublication) {
-			from components.java
-		}
-	}
+    publications {
+        create("mavenJava", MavenPublication) {
+            from components.java
+        }
+    }
 
-	// See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
-	repositories {
-		// Add repositories to publish to here.
-		// Notice: This block does NOT have the same function as the block in the top level.
-		// The repositories here will be used for publishing your artifact, not for
-		// retrieving dependencies.
-	}
+    repositories {
+    }
 }

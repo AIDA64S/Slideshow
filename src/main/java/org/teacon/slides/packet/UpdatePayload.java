@@ -5,7 +5,6 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.teacon.slides.Slideshow;
 import org.teacon.slides.projector.ProjectorBlock;
@@ -57,14 +56,30 @@ public class UpdatePayload implements CustomPacketPayload {
         buf.writeUtf(this.rotation.name());
     }
 
+    @SuppressWarnings("resource")
     public void handle(ServerPlayer player) {
-        Level level = player.level();
-        if (level.isLoaded(this.blockPos)) {
-            BlockEntity blockEntity = level.getBlockEntity(this.blockPos);
+        if (!isValidData(this.data)) {
+            Slideshow.LOGGER.debug("Ignoring invalid projector update from {}", player.getName().getString());
+            return;
+        }
+        if (!player.isWithinBlockInteractionRange(this.blockPos, 1.0)) {
+            return;
+        }
+        if (player.level().isLoaded(this.blockPos)) {
+            BlockEntity blockEntity = player.level().getBlockEntity(this.blockPos);
             if (blockEntity instanceof ProjectorBlockEntity projectorBlockEntity) {
                 projectorBlockEntity.setProjectorBlockEntityData(this.data, this.rotation);
             }
         }
+    }
+
+    private static boolean isValidData(ProjectorBlockEntity.ProjectorBlockEntityData data) {
+        return ProjectorBlockEntity.ProjectorBlockEntityData.isValidLocation(data.getLocation())
+                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidDimension(data.getWidth())
+                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidDimension(data.getHeight())
+                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidOffset(data.getOffsetX())
+                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidOffset(data.getOffsetY())
+                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidOffset(data.getOffsetZ());
     }
 
     @Nonnull

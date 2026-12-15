@@ -24,7 +24,7 @@ public final class ImageSlide implements Slide {
         final int green = (color >> 8) & 255;
         final int blue = color & 255;
         final int alpha = color >>> 24;
-        final RenderType renderType = mTexture.updateAndGet(tick, partialTick, alpha == 255);
+        final RenderType renderType = mTexture.updateAndGet(tick, partialTick, alpha);
         collector.submitCustomGeometry(poseStack, renderType, (pose, consumer) -> {
             if (front) {
                 consumer.addVertex(pose, 0, FRONT_OFFSET, 1)

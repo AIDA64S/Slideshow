@@ -15,17 +15,16 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
-import org.joml.Matrix3f;
-import org.joml.Matrix4f;
+import org.jspecify.annotations.NullMarked;
 import org.teacon.slides.Slideshow;
 import org.teacon.slides.packet.OpenMenuPayload;
 
-import javax.annotation.Nonnull;
+import java.net.URI;
 import java.util.Set;
 
+@NullMarked
 public final class ProjectorBlockEntity extends BlockEntity implements ExtendedMenuProvider<OpenMenuPayload> {
     private ProjectorBlockEntityData projectorBlockEntityData;
 
@@ -73,13 +72,37 @@ public final class ProjectorBlockEntity extends BlockEntity implements ExtendedM
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
-        this.projectorBlockEntityData.setLocation(input.getStringOr("ImageLocation", ""));
+        String location = input.getStringOr("ImageLocation", "");
+        if (location.length() > ProjectorBlockEntityData.MAX_LOCATION_LENGTH) {
+            location = "";
+        }
+        float width = input.getFloatOr("Width", 1.0F);
+        if (!ProjectorBlockEntityData.isValidDimension(width)) {
+            width = 1.0F;
+        }
+        float height = input.getFloatOr("Height", 1.0F);
+        if (!ProjectorBlockEntityData.isValidDimension(height)) {
+            height = 1.0F;
+        }
+        float offsetX = input.getFloatOr("OffsetX", 0.0F);
+        if (!ProjectorBlockEntityData.isValidOffset(offsetX)) {
+            offsetX = 0.0F;
+        }
+        float offsetY = input.getFloatOr("OffsetY", 0.0F);
+        if (!ProjectorBlockEntityData.isValidOffset(offsetY)) {
+            offsetY = 0.0F;
+        }
+        float offsetZ = input.getFloatOr("OffsetZ", 0.0F);
+        if (!ProjectorBlockEntityData.isValidOffset(offsetZ)) {
+            offsetZ = 0.0F;
+        }
+        this.projectorBlockEntityData.setLocation(location);
         this.projectorBlockEntityData.setColor(input.getIntOr("Color", 0xFFFFFFFF));
-        this.projectorBlockEntityData.setWidth(input.getFloatOr("Width", 1));
-        this.projectorBlockEntityData.setHeight(input.getFloatOr("Height", 1));
-        this.projectorBlockEntityData.setOffsetX(input.getFloatOr("OffsetX", 0));
-        this.projectorBlockEntityData.setOffsetY(input.getFloatOr("OffsetY", 0));
-        this.projectorBlockEntityData.setOffsetZ(input.getFloatOr("OffsetZ", 0));
+        this.projectorBlockEntityData.setWidth(width);
+        this.projectorBlockEntityData.setHeight(height);
+        this.projectorBlockEntityData.setOffsetX(offsetX);
+        this.projectorBlockEntityData.setOffsetY(offsetY);
+        this.projectorBlockEntityData.setOffsetZ(offsetZ);
         this.projectorBlockEntityData.setDoubleSided(input.getBooleanOr("DoubleSided", true));
         this.projectorBlockEntityData.setKeepAspectRatio(input.getBooleanOr("KeepAspectRatio", true));
     }
@@ -95,13 +118,12 @@ public final class ProjectorBlockEntity extends BlockEntity implements ExtendedM
     }
 
     @Override
-    @Nonnull
     public Component getDisplayName() {
-        return Component.literal("gui.slide_show.title");
+        return Component.translatable("block.slide_show.projector");
     }
 
     @Override
-    public AbstractContainerMenu createMenu(int i, @Nonnull Inventory inventory, @Nonnull Player player) {
+    public AbstractContainerMenu createMenu(int i, Inventory inventory, Player player) {
         return Slideshow.PROJECTOR_MENU.create(i, inventory, new OpenMenuPayload(this.getBlockPos()));
     }
 
@@ -110,22 +132,11 @@ public final class ProjectorBlockEntity extends BlockEntity implements ExtendedM
         return new OpenMenuPayload(this.getBlockPos());
     }
 
-    public void transformToSlideSpace(Matrix4f pose, Matrix3f normal) {
-        var state = getBlockState();
-        var direction = state.getValue(BlockStateProperties.FACING);
-        var rotation = state.getValue(ProjectorBlock.ROTATION);
-        pose.translate(0.5f, 0.5f, 0.5f);
-        pose.rotate(direction.getRotation());
-        normal.rotate(direction.getRotation());
-        pose.translate(0.0f, 0.5f, 0.0f);
-        rotation.transform(pose);
-        rotation.transform(normal);
-        pose.translate(-0.5F, 0.0F, 0.5F - this.projectorBlockEntityData.getHeight());
-        pose.translate(this.getProjectorBlockEntityData().getOffsetX(), -this.projectorBlockEntityData.getOffsetZ(), this.projectorBlockEntityData.getOffsetY());
-        pose.scale(this.projectorBlockEntityData.getWidth(), 1.0F, this.projectorBlockEntityData.getHeight());
-    }
-
     public static class ProjectorBlockEntityData {
+        public static final int MAX_LOCATION_LENGTH = 512;
+        public static final float MAX_DIMENSION = 1_000_000.0F;
+        public static final float MAX_OFFSET = 1_000_000.0F;
+
         private String mLocation = "";
         private int mColor = 0xFFFFFFFF;
         private float mWidth = 1;
@@ -137,6 +148,33 @@ public final class ProjectorBlockEntity extends BlockEntity implements ExtendedM
         private boolean mDoubleSided = true;
 
         public ProjectorBlockEntityData() {
+        }
+
+        public static boolean isValidLocation(String location) {
+            if (location.length() > MAX_LOCATION_LENGTH) {
+                return false;
+            }
+            if (location.isEmpty()) {
+                return true;
+            }
+            try {
+                URI uri = URI.create(location);
+                if (!uri.isAbsolute() || uri.getRawAuthority() == null || uri.getRawAuthority().isEmpty()) {
+                    return false;
+                }
+                String scheme = uri.getScheme();
+                return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
+
+        public static boolean isValidDimension(float value) {
+            return Float.isFinite(value) && value != 0.0F && Math.abs(value) <= MAX_DIMENSION;
+        }
+
+        public static boolean isValidOffset(float value) {
+            return Float.isFinite(value) && Math.abs(value) <= MAX_OFFSET;
         }
 
         public ProjectorBlockEntityData copy() {

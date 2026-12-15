@@ -26,33 +26,9 @@ public final class ProjectorRenderState extends BlockEntityRenderState {
 
     private final Matrix4f mLocalTransform = new Matrix4f();
     private AABB mWorldBounds = new AABB(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    private boolean mTransformCached;
-    private BlockPos mCachedBlockPos;
-    private Direction mCachedFacing;
-    private ProjectorBlock.InternalRotation mCachedRotation;
-    private float mCachedWidth;
-    private float mCachedHeight;
-    private float mCachedOffsetX;
-    private float mCachedOffsetY;
-    private float mCachedOffsetZ;
 
-    void updateTransformCache(BlockPos blockPos) {
+    void updateTransform(BlockPos blockPos) {
         BlockPos pos = blockPos == null ? BlockPos.ZERO : blockPos;
-        if (mTransformCached && pos.equals(mCachedBlockPos)
-                && facing == mCachedFacing && rotation == mCachedRotation
-                && width == mCachedWidth && height == mCachedHeight
-                && offsetX == mCachedOffsetX && offsetY == mCachedOffsetY && offsetZ == mCachedOffsetZ) {
-            return;
-        }
-        mCachedBlockPos = pos;
-        mCachedFacing = facing;
-        mCachedRotation = rotation;
-        mCachedWidth = width;
-        mCachedHeight = height;
-        mCachedOffsetX = offsetX;
-        mCachedOffsetY = offsetY;
-        mCachedOffsetZ = offsetZ;
-
         mLocalTransform.identity()
                 .translate(0.5f, 0.5f, 0.5f)
                 .rotate(facing.getRotation())
@@ -85,7 +61,6 @@ public final class ProjectorRenderState extends BlockEntityRenderState {
         }
         mWorldBounds = new AABB(minX - 0.01, minY - 0.01, minZ - 0.01,
                 maxX + 0.01, maxY + 0.01, maxZ + 0.01);
-        mTransformCached = true;
     }
 
     Matrix4f localTransform() {

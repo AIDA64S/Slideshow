@@ -4,7 +4,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
 import org.teacon.slides.Slideshow;
 import org.teacon.slides.packet.OpenMenuPayload;
 
@@ -15,7 +14,7 @@ public final class ProjectorContainerMenu extends AbstractContainerMenu {
 
     public ProjectorContainerMenu(int i, OpenMenuPayload openMenuPayload) {
         super(Slideshow.PROJECTOR_MENU, i);
-        this.blockPos = openMenuPayload.getBlockPos();
+        this.blockPos = openMenuPayload.blockPos();
     }
 
     @Override
@@ -25,12 +24,15 @@ public final class ProjectorContainerMenu extends AbstractContainerMenu {
     }
 
     @Override
+    @SuppressWarnings("resource")
     public boolean stillValid(@Nonnull Player player) {
-        Level level = player.level();
-        if (!level.isLoaded(this.blockPos)) {
+        if (!player.level().isLoaded(this.blockPos)) {
             return false;
         }
-        return level.getBlockEntity(this.blockPos) instanceof ProjectorBlockEntity;
+        if (!player.isWithinBlockInteractionRange(this.blockPos, 1.0)) {
+            return false;
+        }
+        return player.level().getBlockEntity(this.blockPos) instanceof ProjectorBlockEntity;
     }
 
     public BlockPos getBlockPos() {

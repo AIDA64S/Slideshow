@@ -5,13 +5,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.GpuDevice;
-import com.mojang.renderpearl.api.textures.AddressMode;
-import com.mojang.renderpearl.api.textures.FilterMode;
-import com.mojang.renderpearl.api.textures.GpuSampler;
-import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.renderer.texture.TextureResources;
@@ -34,14 +30,14 @@ final class SlideTextures {
         return Identifier.fromNamespaceAndPath(Slideshow.ID, "dynamic/slide_" + NEXT_ID.getAndIncrement());
     }
 
-    static GpuSampler createSampler(FilterMode minFilter, FilterMode magFilter, boolean mipmaps) {
+    static GpuSampler createSampler(FilterMode magFilter, boolean mipmaps) {
         // Arguments: addressU, addressV, minFilter, magFilter, useMipmaps
         return RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
-                minFilter, magFilter, mipmaps);
+                FilterMode.LINEAR, magFilter, mipmaps);
     }
 
-    static GpuTexture createTexture(String label, int width, int height, int mipLevels) {
-        return createTexture(label, width, height, mipLevels,
+    static GpuTexture createTexture(String label, int width, int height) {
+        return createTexture(label, width, height, 1,
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING);
     }
 
@@ -57,17 +53,39 @@ final class SlideTextures {
     static RenderType register(Identifier identifier, TextureResources resources) {
         TextureManager textureManager = Minecraft.getInstance().getTextureManager();
         textureManager.registerProvider(identifier, new ExternalTextureProvider(resources));
-        return RenderTypes.entityTranslucent(identifier);
+        return SlideRenderTypes.translucent(identifier);
     }
 
     static RenderType opaqueRenderType(Identifier identifier) {
-        return RenderTypes.entityCutout(identifier);
+        return SlideRenderTypes.opaque(identifier);
     }
 
     static void release(Identifier identifier, TextureResources resources) {
         Minecraft.getInstance().getTextureManager().release(identifier);
         if (resources != null) {
             resources.close();
+        }
+    }
+
+    static void cleanupGpuResources(TextureResources resources, GpuTextureView view, GpuTexture texture) {
+        if (resources != null) {
+            try {
+                resources.close();
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        if (view != null) {
+            try {
+                view.close();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (texture != null) {
+            try {
+                texture.close();
+            } catch (Throwable ignored) {
+            }
         }
     }
 }

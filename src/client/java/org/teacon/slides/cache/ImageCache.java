@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -37,7 +38,8 @@ public final class ImageCache {
     private static final long MAX_CACHE_OBJECT_SIZE = 128L * 1024 * 1024;
     private static final long MAX_CACHE_SIZE = 512L * 1024 * 1024;
     private static final long MAX_PREALLOCATED_BYTES = 16L * 1024 * 1024;
-    private static final int IO_THREADS = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors()));
+    private static final int READ_BUFFER_SIZE = 8192;
+    private static final int IO_THREADS = Math.clamp(Runtime.getRuntime().availableProcessors(), 2, 4);
     private static final CacheConfig CONFIG =
             CacheConfig.custom().setMaxObjectSize(MAX_CACHE_OBJECT_SIZE).setSharedCache(false).build();
     private static final String DEFAULT_REFERER = "https://github.com/AIDA64S/Slideshow";
@@ -49,26 +51,43 @@ public final class ImageCache {
     private static volatile @Nullable String sAcceptHeader;
 
     private static final class Backend {
+        final Object lock = new Object();
         final Path dir;
         final CacheStorage storage;
-        @Nullable CloseableHttpClient client;
-        @Nullable HttpHost proxy;
+        @Nullable
+        CloseableHttpClient client;
+        @Nullable
+        HttpHost proxy;
         final List<CloseableHttpClient> retiredClients = new ArrayList<>();
+        final IdentityHashMap<CloseableHttpClient, Integer> activeClients = new IdentityHashMap<>();
 
         Backend(Path dir, CacheStorage storage) {
             this.dir = dir;
             this.storage = storage;
         }
+    }
 
-        void closeRetiredClients() {
-            for (var retired : this.retiredClients) {
-                try {
-                    retired.close();
-                } catch (IOException e) {
-                    Slideshow.LOGGER.debug("Failed to close retired HTTP client.", e);
-                }
+    private static final class ClientLease implements AutoCloseable {
+        private final Backend backend;
+        private final CloseableHttpClient client;
+        private boolean closed;
+
+        ClientLease(Backend backend, CloseableHttpClient client) {
+            this.backend = backend;
+            this.client = client;
+        }
+
+        CloseableHttpClient client() {
+            return this.client;
+        }
+
+        @Override
+        public void close() {
+            if (this.closed) {
+                return;
             }
-            this.retiredClients.clear();
+            this.closed = true;
+            releaseClient(this.backend, this.client);
         }
     }
 
@@ -114,9 +133,9 @@ public final class ImageCache {
         return new Backend(dir, new CacheStorage(dir, this.ioExecutor, MAX_CACHE_SIZE));
     }
 
-    private CloseableHttpClient clientFor(Backend backend) throws IOException {
-        HttpHost desiredProxy = Config.isProxySwitch() ? Config.getPROXY() : null;
-        synchronized (backend) {
+    private ClientLease clientFor(Backend backend) throws IOException {
+        HttpHost desiredProxy = Config.getPROXY();
+        synchronized (backend.lock) {
             if (backend.client == null || !Objects.equals(backend.proxy, desiredProxy)) {
                 var builder = CachingHttpClients.custom()
                         .setCacheConfig(CONFIG)
@@ -125,14 +144,49 @@ public final class ImageCache {
                 if (desiredProxy != null) {
                     builder.setProxy(desiredProxy);
                 }
+                var newClient = builder.build();
                 var oldClient = backend.client;
-                backend.client = builder.build();
+                backend.client = newClient;
                 backend.proxy = desiredProxy;
                 if (oldClient != null) {
-                    backend.retiredClients.add(oldClient);
+                    if (backend.activeClients.getOrDefault(oldClient, 0) > 0) {
+                        backend.retiredClients.add(oldClient);
+                    } else {
+                        closeClient(oldClient, false);
+                    }
                 }
             }
-            return backend.client;
+            var client = backend.client;
+            backend.activeClients.merge(client, 1, Integer::sum);
+            return new ClientLease(backend, client);
+        }
+    }
+
+    private static void releaseClient(Backend backend, CloseableHttpClient client) {
+        boolean closeRetired = false;
+        synchronized (backend.lock) {
+            int remaining = backend.activeClients.getOrDefault(client, 0) - 1;
+            if (remaining > 0) {
+                backend.activeClients.put(client, remaining);
+            } else {
+                backend.activeClients.remove(client);
+                closeRetired = backend.retiredClients.remove(client);
+            }
+        }
+        if (closeRetired) {
+            closeClient(client, false);
+        }
+    }
+
+    private static void closeClient(CloseableHttpClient client, boolean warnOnFailure) {
+        try {
+            client.close();
+        } catch (IOException e) {
+            if (warnOnFailure) {
+                Slideshow.LOGGER.warn("Failed to close HTTP client.", e);
+            } else {
+                Slideshow.LOGGER.debug("Failed to close retired HTTP client.", e);
+            }
         }
     }
 
@@ -143,7 +197,8 @@ public final class ImageCache {
 
     private byte[] fetch(Backend backend, URI location) {
         var context = HttpCacheContext.create();
-        try (CloseableHttpResponse response = createResponse(clientFor(backend), location, context)) {
+        try (var clientLease = clientFor(backend);
+             CloseableHttpResponse response = createResponse(clientLease.client(), location, context)) {
             return WebpToPng.webpToPng(readEntityBytes(response, location));
         } catch (ClientProtocolException e) {
             Slideshow.LOGGER.warn("Detected invalid client protocol.", e);
@@ -164,10 +219,27 @@ public final class ImageCache {
             throw new IOException("Empty response from " + location);
         }
         long length = entity.getContentLength();
-        int initialCapacity = length > 0L && length <= MAX_PREALLOCATED_BYTES ? (int) length : 8192;
+        if (length > MAX_CACHE_OBJECT_SIZE) {
+            throw new IOException("Image response too large (" + length + " bytes) from " + location);
+        }
+        int initialCapacity = length > 0L && length <= MAX_PREALLOCATED_BYTES ? (int) length : READ_BUFFER_SIZE;
+        var content = entity.getContent();
+        if (content == null) {
+            throw new IOException("Empty response body from " + location);
+        }
         try (var out = new ByteArrayOutputStream(initialCapacity);
-             InputStream in = entity.getContent()) {
-            in.transferTo(out);
+             InputStream in = content) {
+            byte[] buffer = new byte[READ_BUFFER_SIZE];
+            long total = 0L;
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                total += read;
+                if (total > MAX_CACHE_OBJECT_SIZE) {
+                    throw new IOException("Image response exceeds " + MAX_CACHE_OBJECT_SIZE
+                            + " bytes from " + location);
+                }
+                out.write(buffer, 0, read);
+            }
             return out.toByteArray();
         }
     }
@@ -198,7 +270,7 @@ public final class ImageCache {
             this.ioExecutor.shutdown();
             return;
         }
-        this.backendFuture.whenCompleteAsync((backend, error) -> {
+        this.backendFuture.whenCompleteAsync((backend, _) -> {
             try {
                 if (backend != null) {
                     closeBackend(backend);
@@ -206,21 +278,21 @@ public final class ImageCache {
             } finally {
                 this.ioExecutor.shutdown();
             }
-        }, this.ioExecutor).exceptionally(error -> null);
+        }, this.ioExecutor).exceptionally(_ -> null);
     }
 
     private static void closeBackend(Backend backend) {
         backend.storage.flush();
-        synchronized (backend) {
+        synchronized (backend.lock) {
             if (backend.client != null) {
-                try {
-                    backend.client.close();
-                } catch (IOException e) {
-                    Slideshow.LOGGER.warn("Failed to close HTTP client.", e);
-                }
+                closeClient(backend.client, true);
                 backend.client = null;
             }
-            backend.closeRetiredClients();
+            for (var retired : backend.retiredClients) {
+                closeClient(retired, false);
+            }
+            backend.retiredClients.clear();
+            backend.activeClients.clear();
         }
     }
 }

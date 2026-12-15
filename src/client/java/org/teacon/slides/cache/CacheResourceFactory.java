@@ -40,14 +40,14 @@ final class CacheResourceFactory implements ResourceFactory {
         try {
             body = writeBody(in, limit, temp);
             if (body.limitReached()) {
-                return new FileCacheResource(temp, body.length());
+                return FileCacheResource.owned(temp, body.length());
             }
-            Path converted = tryConvertWebp(temp, body.length());
+            Path converted = tryConvertWebp(temp);
             if (converted != null) {
-                return new FileCacheResource(converted, Files.size(converted));
+                return FileCacheResource.shared(converted, Files.size(converted));
             }
             Path target = moveIntoPlace(temp, body.hash(), detectExtension(temp));
-            return new FileCacheResource(target, body.length());
+            return FileCacheResource.shared(target, body.length());
         } finally {
             if (body == null || !body.limitReached()) {
                 Files.deleteIfExists(temp);
@@ -78,8 +78,8 @@ final class CacheResourceFactory implements ResourceFactory {
 
     @Override
     public Resource copy(String key, Resource old) throws IOException {
-        if (old instanceof FileCacheResource) {
-            return old;
+        if (old instanceof FileCacheResource fileResource && !fileResource.isOwned()) {
+            return FileCacheResource.shared(fileResource.path(), fileResource.length());
         }
         try (InputStream in = old.getInputStream()) {
             return generate(key, in, null);
@@ -87,20 +87,19 @@ final class CacheResourceFactory implements ResourceFactory {
     }
 
     @Nullable
-    private Path tryConvertWebp(Path file, long rawLength) throws IOException {
+    private Path tryConvertWebp(Path file) throws IOException {
         byte[] header;
         try (var in = Files.newInputStream(file)) {
             header = in.readNBytes(WEBP_HEADER_SIZE);
         }
-        if (!WebpToPng.isWebP(header)) {
-            return null;
+        if (WebpToPng.isWebP(header)) {
+            byte[] raw = Files.readAllBytes(file);
+            byte[] png = WebpToPng.webpToPng(raw);
+            if (png != raw && png.length > 0) {
+                return storePng(this.parentPath, png);
+            }
         }
-        byte[] raw = Files.readAllBytes(file);
-        byte[] png = WebpToPng.webpToPng(raw);
-        if (png == raw || png.length < rawLength) {
-            return null;
-        }
-        return storePng(this.parentPath, png);
+        return null;
     }
 
     private static Path storePng(Path parentPath, byte[] bytes) throws IOException {

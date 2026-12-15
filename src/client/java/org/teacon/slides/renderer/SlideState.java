@@ -3,6 +3,7 @@ package org.teacon.slides.renderer;
 import net.minecraft.client.Minecraft;
 import org.teacon.slides.Slideshow;
 import org.teacon.slides.cache.ImageCache;
+import org.teacon.slides.projector.ProjectorBlockEntity;
 import org.teacon.slides.slide.IconSlide;
 import org.teacon.slides.slide.ImageSlide;
 import org.teacon.slides.slide.Slide;
@@ -30,7 +31,6 @@ public final class SlideState {
     private static final int RETRY_INTERVAL_SECONDS = 30;
 
     public static void tick(Minecraft minecraft) {
-        SlideDecodeService.processUploads();
         if (!minecraft.isPaused() && ++animationTick % 20 == 0) {
             ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
             if (!map.isEmpty()) {
@@ -106,7 +106,7 @@ public final class SlideState {
                 } else {
                     Minecraft.getInstance().execute(textureProvider::close);
                 }
-            }).exceptionally(e -> {
+            }).exceptionally(_ -> {
                 mPendingTexture.set(null);
                 Minecraft.getInstance().execute(() -> {
                     if (mState == State.LOADING) {
@@ -146,7 +146,7 @@ public final class SlideState {
                     assert mSlide instanceof ImageSlide;
                     mSlide.close();
                 } else if (mState == State.LOADING) {
-                    assert mSlide == Slide.loading();
+                    assert mSlide == IconSlide.DEFAULT_LOADING;
                     cancelLoading();
                 } else {
                     assert mSlide instanceof IconSlide;
@@ -160,7 +160,8 @@ public final class SlideState {
 
     @Nullable
     public static URI createURI(@Nonnull String location) {
-        if (location.isEmpty()) {
+        if (!ProjectorBlockEntity.ProjectorBlockEntityData.isValidLocation(location)
+                || location.isEmpty()) {
             return null;
         }
         try {

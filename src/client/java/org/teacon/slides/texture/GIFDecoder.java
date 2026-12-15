@@ -24,7 +24,6 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
-import java.util.Objects;
 
 /**
  * GIF decoder that created with compressed data and decode frame by frame,
@@ -64,6 +63,9 @@ public final class GIFDecoder {
 
         mScreenWidth = readShort();
         mScreenHeight = readShort();
+        if (mScreenWidth <= 0 || mScreenHeight <= 0) {
+            throw new IOException("Invalid GIF dimensions: " + mScreenWidth + "x" + mScreenHeight);
+        }
         int packedField = readByte();
         skipBytes(2);
 
@@ -107,8 +109,9 @@ public final class GIFDecoder {
         int left = readShort(), top = readShort(), width = readShort(), height = readShort();
 
         // check if the image is in the virtual screen boundaries
-        if (left + width > mScreenWidth || top + height > mScreenHeight) {
-            throw new IOException();
+        if (width <= 0 || height <= 0
+                || left + width > mScreenWidth || top + height > mScreenHeight) {
+            throw new IOException("Invalid GIF frame bounds: " + left + ", " + top + ", " + width + "x" + height);
         }
 
         int packedField = readByte();
@@ -124,7 +127,10 @@ public final class GIFDecoder {
         }
         byte[] palette = localPalette
                 ? readPalette(paletteSize, transparentIndex, mTmpPalette)
-                : Objects.requireNonNull(mGlobalPalette);
+                : mGlobalPalette;
+        if (palette == null) {
+            throw new IOException("Missing GIF palette");
+        }
 
         int delayTime = imageControlCode & 0xFFFF; // frame duration in centi-seconds
 
@@ -213,7 +219,11 @@ public final class GIFDecoder {
     // Decode the one frame of GIF form the input stream using internal LZWDecoder class
     private void decodeImage(byte[] image, int width, int height, @Nullable int[] interlace) throws IOException {
         final LZWDecoder dec = mDec;
-        byte[] data = dec.setData(mBuf, readByte());
+        int minimumCodeSize = readByte();
+        if (minimumCodeSize < 2 || minimumCodeSize > 8) {
+            throw new IOException("Invalid LZW minimum code size: " + minimumCodeSize);
+        }
+        byte[] data = dec.setData(mBuf, minimumCodeSize);
         int y = 0, iPos = 0, xr = width;
         // @formatter:off
         for (;;) {
@@ -265,7 +275,14 @@ public final class GIFDecoder {
 
     private void decodePalette(byte[] srcImage, byte[] palette, int transparentIndex,
                                int left, int top, int width, int height, int disposalCode,
-                               ByteBuffer pixels) {
+                               ByteBuffer pixels) throws IOException {
+        int paletteEntries = palette.length / 4;
+        for (int i = 0, length = width * height; i < length; ++i) {
+            int index = srcImage[i] & 0xFF;
+            if (index != transparentIndex && index >= paletteEntries) {
+                throw new IOException("Invalid GIF palette index: " + index);
+            }
+        }
         // Restore to previous
         if (disposalCode == 3) {
             pixels.put(mImage);

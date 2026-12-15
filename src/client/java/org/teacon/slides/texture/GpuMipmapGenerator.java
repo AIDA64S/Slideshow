@@ -19,6 +19,7 @@ import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.resources.Identifier;
 import org.joml.Vector4f;
+import org.jspecify.annotations.NullMarked;
 import org.teacon.slides.Slideshow;
 
 import java.util.ArrayList;
@@ -38,9 +39,9 @@ final class GpuMipmapGenerator {
     private static final String VERTEX_SHADER = """
             #version 330
             #extension GL_ARB_separate_shader_objects : require
-
+            
             layout(location = 0) out vec2 texCoord;
-
+            
             void main() {
                 vec2 position = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0;
                 #ifdef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE
@@ -56,13 +57,13 @@ final class GpuMipmapGenerator {
     private static final String FRAGMENT_SHADER = """
             #version 330
             #extension GL_ARB_separate_shader_objects : require
-
+            
             uniform sampler2D InSampler;
-
+            
             layout(location = 0) in vec2 texCoord;
-
+            
             layout(location = 0) out vec4 fragColor;
-
+            
             void main() {
                 fragColor = texture(InSampler, texCoord);
             }
@@ -89,7 +90,7 @@ final class GpuMipmapGenerator {
                     GpuFormat.RGBA8_UNORM, width, height, 1, mipLevels);
             encoder.copyTextureToTexture(texture, tempTexture, 0, 0, 0, 0, 0, width, height);
 
-            GpuSampler sampler = SlideTextures.createSampler(FilterMode.LINEAR, FilterMode.LINEAR, false);
+            GpuSampler sampler = SlideTextures.createSampler(FilterMode.LINEAR, false);
             for (int level = 1; level < mipLevels; level++) {
                 final int currentLevel = level;
                 final int mipWidth = Math.max(1, width >> level);
@@ -100,17 +101,14 @@ final class GpuMipmapGenerator {
                 views.add(sourceView);
                 views.add(destinationView);
 
-                RenderPass pass = encoder.createRenderPass(
+                try (RenderPass pass = encoder.createRenderPass(
                         () -> "Slideshow mipmap " + label + " level " + currentLevel,
                         RenderPassLayouts.COLOR_ONLY, destinationView,
-                        Optional.of(new Vector4f(0.0F, 0.0F, 0.0F, 0.0F)));
-                try {
+                        Optional.of(new Vector4f(0.0F, 0.0F, 0.0F, 0.0F)))) {
                     pass.setPipeline(pipeline);
                     pass.setUniform("InSampler", sourceView, sampler);
                     pass.setViewport(0, 0, mipWidth, mipHeight);
                     pass.draw(3, 1, 0, 0);
-                } finally {
-                    pass.close();
                 }
 
                 if (level + 1 < mipLevels) {
@@ -157,7 +155,7 @@ final class GpuMipmapGenerator {
             }
             try (PipelineBuilder builder = new PipelineBuilder(device)) {
                 RenderPipeline definition = RenderPipeline.builder()
-                        .withLocation(Slideshow.id("gpu_mipmap_blit"))
+                        .withLocation(SHADER_ID)
                         .withVertexShader(SHADER_ID)
                         .withFragmentShader(SHADER_ID)
                         .withBindGroupLayout(BindGroupLayouts.IN_SAMPLER)
@@ -183,6 +181,7 @@ final class GpuMipmapGenerator {
         }
     }
 
+    @NullMarked
     private static final class InlineShaderSource implements ShaderSource {
         @Override
         public String getShader(Identifier id, ShaderType type) {

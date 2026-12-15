@@ -1,6 +1,7 @@
 package org.teacon.slides.cache;
 
 import org.teacon.slides.Slideshow;
+import org.teacon.slides.texture.TextureProvider;
 
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -21,9 +22,10 @@ final class WebpToPng {
     }
 
     static byte[] webpToPng(byte[] webp) {
-        if (!isWebP(webp)) {
-            return webp;
-        }
+        return isWebP(webp) ? convertWebpToPng(webp) : webp;
+    }
+
+    private static byte[] convertWebpToPng(byte[] webp) {
         var readers = ImageIO.getImageReadersByFormatName("webp");
         if (!readers.hasNext()) {
             return webp;
@@ -32,6 +34,12 @@ final class WebpToPng {
         try (var bais = new ByteArrayInputStream(webp);
              var inputStream = new MemoryCacheImageInputStream(bais)) {
             webpReader.setInput(inputStream);
+            int width = webpReader.getWidth(0);
+            int height = webpReader.getHeight(0);
+            if (width <= 0 || height <= 0
+                    || width > TextureProvider.MAX_TEXTURE_SIZE || height > TextureProvider.MAX_TEXTURE_SIZE) {
+                return webp;
+            }
             var image = webpReader.read(0);
             var out = new ByteArrayOutputStream(Math.max(MIN_BUFFER_SIZE, webp.length));
             try (var outputStream = new MemoryCacheImageOutputStream(out)) {

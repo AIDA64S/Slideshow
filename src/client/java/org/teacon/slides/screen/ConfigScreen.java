@@ -9,6 +9,10 @@ import org.apache.commons.lang3.StringUtils;
 import org.teacon.slides.config.Config;
 import org.teacon.slides.texture.SlideDecodeService;
 
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+
 public final class ConfigScreen extends Screen {
     private final Screen parent;
 
@@ -18,7 +22,7 @@ public final class ConfigScreen extends Screen {
     private static final int TEXT_FIELD_PADDING = 4;
     private static final int ARGB_WHITE = 0xFFFFFFFF;
     private static final int ARGB_RED = 0xFFFF0000;
-    private static final int MAX_HOST_LENGTH = 256;
+    private static final int MAX_HOST_LENGTH = Config.MAX_HOST_LENGTH;
     private static final int MAX_PORT_LENGTH = 5;
     private static final int BUTTON_WIDTH = 60;
     private static final int BUTTON_HEIGHT = TEXT_HEIGHT + TEXT_PADDING;
@@ -75,207 +79,78 @@ public final class ConfigScreen extends Screen {
 
     @Override
     protected void init() {
-        final Button buttonProxySwitch = Button.builder(this.proxySwitch ? PROXY_SWITCH_ON : PROXY_SWITCH_OFF, button -> {
-            this.proxySwitch = !this.proxySwitch;
-            button.setMessage(this.proxySwitch ? PROXY_SWITCH_ON : PROXY_SWITCH_OFF);
-            this.isChanged = true;
-        }).pos(this.width - SQUARE_SIZE - BUTTON_WIDTH, rowY(1)).size(BUTTON_WIDTH, BUTTON_HEIGHT).build();
+        addRenderableWidget(createToggleButton(1, () -> this.proxySwitch, value -> this.proxySwitch = value,
+                PROXY_SWITCH_ON, PROXY_SWITCH_OFF));
+        addRenderableWidget(createHostField());
+        addRenderableWidget(createIntegerField(3, CONFIG_PORT, this.port, "8080", MAX_PORT_LENGTH,
+                Config.MIN_PORT, Config.MAX_PORT, value -> this.port = value));
+        addRenderableWidget(createIntegerField(4, CONFIG_VIEW_DISTANCE, this.viewDistance, "256", 3,
+                1, Config.MAX_VIEW_DISTANCE, value -> this.viewDistance = value));
+        addRenderableWidget(createToggleButton(5, () -> this.asyncDecode, value -> this.asyncDecode = value,
+                ASYNC_DECODE_ON, ASYNC_DECODE_OFF));
+        addRenderableWidget(createIntegerField(6, CONFIG_ASYNC_THREADS, this.asyncDecodeThreads, "2", 2,
+                Config.MIN_ASYNC_DECODE_THREADS, Config.MAX_ASYNC_DECODE_THREADS,
+                value -> this.asyncDecodeThreads = value));
+        addRenderableWidget(createIntegerField(7, CONFIG_ASYNC_MEMORY, this.asyncDecodeMemoryMB, "128", 4,
+                Config.MIN_ASYNC_DECODE_MEMORY_MB, Config.MAX_ASYNC_DECODE_MEMORY_MB,
+                value -> this.asyncDecodeMemoryMB = value));
+        addRenderableWidget(createIntegerField(8, CONFIG_ASYNC_THRESHOLD, this.asyncDecodeThresholdPixels, "262144", 8,
+                0, Config.MAX_ASYNC_DECODE_THRESHOLD_PIXELS, value -> this.asyncDecodeThresholdPixels = value));
+        addRenderableWidget(createIntegerField(9, CONFIG_MAX_TEXTURE_SIZE, this.maxTextureSize, "4096", 4,
+                Config.MIN_MAX_TEXTURE_SIZE, Config.MAX_MAX_TEXTURE_SIZE, value -> this.maxTextureSize = value));
+        addRenderableWidget(createToggleButton(10, () -> this.gpuMipmapGeneration,
+                value -> this.gpuMipmapGeneration = value, GPU_MIPMAP_ON, GPU_MIPMAP_OFF));
+    }
 
-        final EditBox textFieldHost = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(2), BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_HOST);
-        textFieldHost.setValue(this.host);
-        textFieldHost.setResponder(text -> {
-            if (StringUtils.isEmpty(text)) {
-                textFieldHost.setSuggestion("localhost");
-            } else {
-                textFieldHost.setSuggestion("");
-            }
+    private Button createToggleButton(int row, BooleanSupplier getter, Consumer<Boolean> setter,
+                                      Component onText, Component offText) {
+        return Button.builder(getter.getAsBoolean() ? onText : offText, button -> {
+            boolean value = !getter.getAsBoolean();
+            setter.accept(value);
+            button.setMessage(value ? onText : offText);
+            this.isChanged = true;
+        }).pos(this.width - SQUARE_SIZE - BUTTON_WIDTH, rowY(row)).size(BUTTON_WIDTH, BUTTON_HEIGHT).build();
+    }
+
+    private EditBox createHostField() {
+        final EditBox field = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(2),
+                BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_HOST);
+        field.setValue(this.host);
+        field.setResponder(text -> {
+            field.setSuggestion(StringUtils.isEmpty(text) ? "localhost" : "");
             if (StringUtils.isNotBlank(text) && text.length() <= MAX_HOST_LENGTH) {
                 this.host = text;
-                textFieldHost.setTextColor(ARGB_WHITE);
+                field.setTextColor(ARGB_WHITE);
                 this.isChanged = true;
             } else {
-                textFieldHost.setTextColor(ARGB_RED);
+                field.setTextColor(ARGB_RED);
             }
         });
+        return field;
+    }
 
-        final EditBox textFieldPort = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(3), BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_PORT);
-        textFieldPort.setValue(String.valueOf(this.port));
-        textFieldPort.setResponder(text -> {
-            if (StringUtils.isEmpty(text)) {
-                textFieldPort.setSuggestion("8080");
-            } else {
-                textFieldPort.setSuggestion("");
-            }
+    private EditBox createIntegerField(int row, Component title, int initialValue, String suggestion,
+                                       int maxLength, int minValue, int maxValue, IntConsumer setter) {
+        final EditBox field = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(row),
+                BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, title);
+        field.setValue(String.valueOf(initialValue));
+        field.setResponder(text -> {
+            field.setSuggestion(StringUtils.isEmpty(text) ? suggestion : "");
             try {
-                if (text.length() >= 4 && text.length() <= MAX_PORT_LENGTH) {
-                    final int temp = Integer.parseInt(text);
-                    if (temp >= 1024 && temp <= 65535) {
-                        this.port = temp;
-                        textFieldPort.setTextColor(ARGB_WHITE);
+                if (text.length() <= maxLength) {
+                    int value = Integer.parseInt(text);
+                    if (value >= minValue && value <= maxValue) {
+                        setter.accept(value);
+                        field.setTextColor(ARGB_WHITE);
                         this.isChanged = true;
-                    } else {
-                        textFieldPort.setTextColor(ARGB_RED);
+                        return;
                     }
-                } else {
-                    textFieldPort.setTextColor(ARGB_RED);
                 }
-            } catch (Exception ignored) {
-                textFieldPort.setTextColor(ARGB_RED);
+            } catch (NumberFormatException ignored) {
             }
+            field.setTextColor(ARGB_RED);
         });
-
-        final EditBox sliderViewDistance = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(4), BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_VIEW_DISTANCE);
-        sliderViewDistance.setValue(String.valueOf(this.viewDistance));
-        sliderViewDistance.setResponder(text -> {
-            if (StringUtils.isEmpty(text)) {
-                sliderViewDistance.setSuggestion("256");
-            } else {
-                sliderViewDistance.setSuggestion("");
-            }
-            try {
-                if (text.length() <= 3) {
-                    final int temp = Integer.parseInt(text);
-                    if (temp > 0 && temp <= Config.MAX_VIEW_DISTANCE) {
-                        this.viewDistance = temp;
-                        sliderViewDistance.setTextColor(ARGB_WHITE);
-                        this.isChanged = true;
-                    } else {
-                        sliderViewDistance.setTextColor(ARGB_RED);
-                    }
-                } else {
-                    sliderViewDistance.setTextColor(ARGB_RED);
-                }
-            } catch (Exception e) {
-                sliderViewDistance.setTextColor(ARGB_RED);
-            }
-        });
-
-        final Button buttonAsyncDecode = Button.builder(this.asyncDecode ? ASYNC_DECODE_ON : ASYNC_DECODE_OFF, button -> {
-            this.asyncDecode = !this.asyncDecode;
-            button.setMessage(this.asyncDecode ? ASYNC_DECODE_ON : ASYNC_DECODE_OFF);
-            this.isChanged = true;
-        }).pos(this.width - SQUARE_SIZE - BUTTON_WIDTH, rowY(5)).size(BUTTON_WIDTH, BUTTON_HEIGHT).build();
-
-        final EditBox textFieldThreads = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(6), BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_ASYNC_THREADS);
-        textFieldThreads.setValue(String.valueOf(this.asyncDecodeThreads));
-        textFieldThreads.setResponder(text -> {
-            if (StringUtils.isEmpty(text)) {
-                textFieldThreads.setSuggestion("2");
-            } else {
-                textFieldThreads.setSuggestion("");
-            }
-            try {
-                if (text.length() <= 2) {
-                    final int temp = Integer.parseInt(text);
-                    if (temp >= Config.MIN_ASYNC_DECODE_THREADS && temp <= Config.MAX_ASYNC_DECODE_THREADS) {
-                        this.asyncDecodeThreads = temp;
-                        textFieldThreads.setTextColor(ARGB_WHITE);
-                        this.isChanged = true;
-                    } else {
-                        textFieldThreads.setTextColor(ARGB_RED);
-                    }
-                } else {
-                    textFieldThreads.setTextColor(ARGB_RED);
-                }
-            } catch (Exception e) {
-                textFieldThreads.setTextColor(ARGB_RED);
-            }
-        });
-
-        final EditBox textFieldMemory = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(7), BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_ASYNC_MEMORY);
-        textFieldMemory.setValue(String.valueOf(this.asyncDecodeMemoryMB));
-        textFieldMemory.setResponder(text -> {
-            if (StringUtils.isEmpty(text)) {
-                textFieldMemory.setSuggestion("128");
-            } else {
-                textFieldMemory.setSuggestion("");
-            }
-            try {
-                if (text.length() <= 4) {
-                    final int temp = Integer.parseInt(text);
-                    if (temp >= Config.MIN_ASYNC_DECODE_MEMORY_MB && temp <= Config.MAX_ASYNC_DECODE_MEMORY_MB) {
-                        this.asyncDecodeMemoryMB = temp;
-                        textFieldMemory.setTextColor(ARGB_WHITE);
-                        this.isChanged = true;
-                    } else {
-                        textFieldMemory.setTextColor(ARGB_RED);
-                    }
-                } else {
-                    textFieldMemory.setTextColor(ARGB_RED);
-                }
-            } catch (Exception e) {
-                textFieldMemory.setTextColor(ARGB_RED);
-            }
-        });
-
-        final EditBox textFieldThreshold = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(8), BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_ASYNC_THRESHOLD);
-        textFieldThreshold.setValue(String.valueOf(this.asyncDecodeThresholdPixels));
-        textFieldThreshold.setResponder(text -> {
-            if (StringUtils.isEmpty(text)) {
-                textFieldThreshold.setSuggestion("262144");
-            } else {
-                textFieldThreshold.setSuggestion("");
-            }
-            try {
-                if (text.length() <= 8) {
-                    final int temp = Integer.parseInt(text);
-                    if (temp >= 0 && temp <= Config.MAX_ASYNC_DECODE_THRESHOLD_PIXELS) {
-                        this.asyncDecodeThresholdPixels = temp;
-                        textFieldThreshold.setTextColor(ARGB_WHITE);
-                        this.isChanged = true;
-                    } else {
-                        textFieldThreshold.setTextColor(ARGB_RED);
-                    }
-                } else {
-                    textFieldThreshold.setTextColor(ARGB_RED);
-                }
-            } catch (Exception e) {
-                textFieldThreshold.setTextColor(ARGB_RED);
-            }
-        });
-
-        final EditBox textFieldMaxTextureSize = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(9), BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_MAX_TEXTURE_SIZE);
-        textFieldMaxTextureSize.setValue(String.valueOf(this.maxTextureSize));
-        textFieldMaxTextureSize.setResponder(text -> {
-            if (StringUtils.isEmpty(text)) {
-                textFieldMaxTextureSize.setSuggestion("4096");
-            } else {
-                textFieldMaxTextureSize.setSuggestion("");
-            }
-            try {
-                if (text.length() <= 4) {
-                    final int temp = Integer.parseInt(text);
-                    if (temp >= Config.MIN_MAX_TEXTURE_SIZE && temp <= Config.MAX_MAX_TEXTURE_SIZE) {
-                        this.maxTextureSize = temp;
-                        textFieldMaxTextureSize.setTextColor(ARGB_WHITE);
-                        this.isChanged = true;
-                    } else {
-                        textFieldMaxTextureSize.setTextColor(ARGB_RED);
-                    }
-                } else {
-                    textFieldMaxTextureSize.setTextColor(ARGB_RED);
-                }
-            } catch (Exception e) {
-                textFieldMaxTextureSize.setTextColor(ARGB_RED);
-            }
-        });
-
-        final Button buttonGpuMipmap = Button.builder(this.gpuMipmapGeneration ? GPU_MIPMAP_ON : GPU_MIPMAP_OFF, button -> {
-            this.gpuMipmapGeneration = !this.gpuMipmapGeneration;
-            button.setMessage(this.gpuMipmapGeneration ? GPU_MIPMAP_ON : GPU_MIPMAP_OFF);
-            this.isChanged = true;
-        }).pos(this.width - SQUARE_SIZE - BUTTON_WIDTH, rowY(10)).size(BUTTON_WIDTH, BUTTON_HEIGHT).build();
-
-        addRenderableWidget(buttonProxySwitch);
-        addRenderableWidget(textFieldHost);
-        addRenderableWidget(textFieldPort);
-        addRenderableWidget(sliderViewDistance);
-        addRenderableWidget(buttonAsyncDecode);
-        addRenderableWidget(textFieldThreads);
-        addRenderableWidget(textFieldMemory);
-        addRenderableWidget(textFieldThreshold);
-        addRenderableWidget(textFieldMaxTextureSize);
-        addRenderableWidget(buttonGpuMipmap);
+        return field;
     }
 
     @Override
@@ -296,23 +171,21 @@ public final class ConfigScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (this.minecraft != null) {
-            this.minecraft.setScreenAndShow(parent);
-            if (this.isChanged) {
-                Config.setProxySwitch(this.proxySwitch);
-                Config.setHost(this.host);
-                Config.setPort(this.port);
-                Config.setViewDistance(this.viewDistance);
-                Config.setAsyncDecodeEnabled(this.asyncDecode);
-                Config.setAsyncDecodeThreads(this.asyncDecodeThreads);
-                Config.setAsyncDecodeMemoryMB(this.asyncDecodeMemoryMB);
-                Config.setAsyncDecodeThresholdPixels(this.asyncDecodeThresholdPixels);
-                Config.setMaxTextureSize(this.maxTextureSize);
-                Config.setGpuMipmapGenerationEnabled(this.gpuMipmapGeneration);
-                Config.saveToFile();
-            }
-            Config.refreshProperties();
-            SlideDecodeService.onConfigChanged();
+        this.minecraft.setScreenAndShow(parent);
+        if (this.isChanged) {
+            Config.setProxySwitch(this.proxySwitch);
+            Config.setHost(this.host);
+            Config.setPort(this.port);
+            Config.setViewDistance(this.viewDistance);
+            Config.setAsyncDecodeEnabled(this.asyncDecode);
+            Config.setAsyncDecodeThreads(this.asyncDecodeThreads);
+            Config.setAsyncDecodeMemoryMB(this.asyncDecodeMemoryMB);
+            Config.setAsyncDecodeThresholdPixels(this.asyncDecodeThresholdPixels);
+            Config.setMaxTextureSize(this.maxTextureSize);
+            Config.setGpuMipmapGenerationEnabled(this.gpuMipmapGeneration);
+            Config.saveToFile();
         }
+        Config.refreshProperties();
+        SlideDecodeService.onConfigChanged();
     }
 }

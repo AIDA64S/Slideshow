@@ -1,7 +1,7 @@
 {
   "block.slide_show.projector": "Slide Show Projector",
   "gui.slide_show.url": "Image Link",
-  "gui.slide_show.color": "Slide Color",
+  "gui.slide_show.color": "Slide Color (AARRGGBB)",
   "gui.slide_show.width": "Slide Width",
   "gui.slide_show.height": "Slide Height",
   "gui.slide_show.keep_aspect_ratio": "Maintain Aspect Ratio",

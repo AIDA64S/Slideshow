@@ -1,7 +1,7 @@
 {
   "block.slide_show.projector": "幻灯片投影仪",
   "gui.slide_show.url": "图片链接",
-  "gui.slide_show.color": "幻灯片颜色",
+  "gui.slide_show.color": "幻灯片颜色 (AARRGGBB)",
   "gui.slide_show.width": "幻灯片宽度",
   "gui.slide_show.height": "幻灯片高度",
   "gui.slide_show.keep_aspect_ratio": "保持纵横比",

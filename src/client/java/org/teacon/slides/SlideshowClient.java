@@ -18,11 +18,12 @@ import org.teacon.slides.renderer.ProjectorRenderer;
 import org.teacon.slides.renderer.SlideState;
 import org.teacon.slides.screen.ProjectorScreen;
 import org.teacon.slides.texture.SlideDecodeService;
+import org.teacon.slides.texture.SlideRenderTypes;
 
 public final class SlideshowClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
-        BlockEntityRendererProvider<ProjectorBlockEntity, ProjectorRenderState> rendererProvider = context -> new ProjectorRenderer();
+        BlockEntityRendererProvider<ProjectorBlockEntity, ProjectorRenderState> rendererProvider = _ -> new ProjectorRenderer();
         Registry.register(BuiltInClientRegistries.BLOCK_ENTITY_RENDERER, Slideshow.id("projector"), rendererProvider);
 
         MenuScreens.ScreenConstructor<ProjectorContainerMenu, ProjectorScreen> screenConstructor = ProjectorScreen::new;
@@ -30,11 +31,12 @@ public final class SlideshowClient implements ClientModInitializer {
 
         ClientTickEvents.START_CLIENT_TICK.register(SlideState::tick);
 
-        LevelRenderEvents.AFTER_RENDER_PASS.register(context -> SlideDecodeService.processUploads());
+        LevelRenderEvents.AFTER_RENDER_PASS.register(_ -> SlideDecodeService.processUploads());
 
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlideState.onPlayerLeft());
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> ImageCache.shutdown());
+        ClientPlayConnectionEvents.DISCONNECT.register((_, _) -> SlideState.onPlayerLeft());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(_ -> ImageCache.shutdown());
 
+        SlideRenderTypes.init();
         Config.refreshProperties();
     }
 }

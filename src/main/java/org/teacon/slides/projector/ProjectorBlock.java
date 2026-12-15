@@ -22,20 +22,19 @@ import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.teacon.slides.Slideshow;
 
-import javax.annotation.Nullable;
-import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.Arrays;
 import java.util.Locale;
 
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING;
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED;
 
-@ParametersAreNonnullByDefault
+@NullMarked
 public final class ProjectorBlock extends Block implements EntityBlock {
     public static final EnumProperty<InternalRotation> ROTATION = EnumProperty.create("rotation", InternalRotation.class);
     public static final EnumProperty<Direction> BASE = EnumProperty.create("base", Direction.class, Direction.Plane.VERTICAL);
@@ -43,7 +42,7 @@ public final class ProjectorBlock extends Block implements EntityBlock {
     private static final VoxelShape SHAPE_WITH_BASE_DOWN = Block.box(0.0, 0.0, 0.0, 16.0, 12.0, 16.0);
 
     public ProjectorBlock(ResourceKey<Block> id) {
-        super(BlockBehaviour.Properties.of().setId(id).strength(20F).lightLevel(blockState -> 15).noCollision());
+        super(BlockBehaviour.Properties.of().setId(id).strength(20F).lightLevel(_ -> 15).noCollision());
         registerDefaultState(defaultBlockState().setValue(FACING, Direction.EAST).setValue(POWERED, false).setValue(BASE, Direction.DOWN).setValue(ROTATION, InternalRotation.NONE));
     }
 
@@ -71,7 +70,7 @@ public final class ProjectorBlock extends Block implements EntityBlock {
     }
 
     @Override
-    protected void neighborChanged(BlockState blockState, Level level, BlockPos blockPos, Block block, Orientation orientation, boolean bl) {
+    protected void neighborChanged(BlockState blockState, Level level, BlockPos blockPos, Block block, @Nullable Orientation orientation, boolean bl) {
         boolean powered = level.hasNeighborSignal(blockPos);
         if (powered != blockState.getValue(POWERED)) {
             level.setBlock(blockPos, blockState.setValue(POWERED, powered), Block.UPDATE_ALL);
@@ -118,7 +117,6 @@ public final class ProjectorBlock extends Block implements EntityBlock {
         return InteractionResult.FAIL;
     }
 
-    @Nullable
     @Override
     public BlockEntity newBlockEntity(BlockPos blockPos, BlockState blockState) {
         return Slideshow.PROJECTOR_BLOCK_ENTITY.create(blockPos, blockState);
@@ -148,13 +146,11 @@ public final class ProjectorBlock extends Block implements EntityBlock {
 
         private final String mSerializedName;
         private final Matrix4f mMatrix;
-        private final Matrix3f mNormal;
 
         InternalRotation(float m00, float m10, float m20, float m30,
                          float m01, float m11, float m21, float m31,
                          float m02, float m12, float m22, float m32) {
             mMatrix = new Matrix4f(m00, m01, m02, 0F, m10, m11, m12, 0F, m20, m21, m22, 0F, m30, m31, m32, 1F);
-            mNormal = new Matrix3f(m00, m01, m02, m10, m11, m12, m20, m21, m22);
             mSerializedName = name().toLowerCase(Locale.ROOT);
         }
 
@@ -176,14 +172,6 @@ public final class ProjectorBlock extends Block implements EntityBlock {
 
         public void transform(Vector4f vector) {
             vector.mul(mMatrix);
-        }
-
-        public void transform(Matrix4f poseMatrix) {
-            poseMatrix.mul(mMatrix);
-        }
-
-        public void transform(Matrix3f normalMatrix) {
-            normalMatrix.mul(mNormal);
         }
 
         public Matrix4f matrix() {

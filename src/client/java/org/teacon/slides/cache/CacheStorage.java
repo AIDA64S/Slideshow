@@ -17,19 +17,8 @@ import org.teacon.slides.Slideshow;
 import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.nio.file.*;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -39,20 +28,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class CacheStorage implements HttpCacheStorage {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final long SAVE_DELAY_SECONDS = 5L;
+    private static final long PENDING_DELETE_GRACE_NANOS = TimeUnit.SECONDS.toNanos(5L);
 
     private record Snapshot(long version, Map<String, Entry> entries) {
     }
 
-    private static final class Entry {
-        final Path path;
-        final HttpCacheEntry cacheEntry;
-        long lastAccess;
-
-        Entry(Path path, HttpCacheEntry cacheEntry, long lastAccess) {
-            this.path = path;
-            this.cacheEntry = cacheEntry;
-            this.lastAccess = lastAccess;
-        }
+    private record Entry(Path path, HttpCacheEntry cacheEntry) {
     }
 
     private static final class FileReference {
@@ -69,8 +50,9 @@ final class CacheStorage implements HttpCacheStorage {
     private final Executor saveExecutor;
     private final long maxTotalBytes;
 
-    private final Map<String, Entry> entries = new LinkedHashMap<>();
+    private final Map<String, Entry> entries = new LinkedHashMap<>(16, 0.75F, true);
     private final Map<Path, FileReference> fileReferences = new HashMap<>();
+    private final Map<Path, Long> pendingDeletions = new HashMap<>();
     private long totalBytes;
 
     private final Object saveLock = new Object();
@@ -181,10 +163,9 @@ final class CacheStorage implements HttpCacheStorage {
         var headers = loadHeaders(child);
         var variantMap = loadVariantMap(child);
         long length = Files.size(filePath);
-        var resource = new FileCacheResource(filePath, length);
+        var resource = FileCacheResource.shared(filePath, length);
         var cacheEntry = new HttpCacheEntry(requestDate, responseDate, statusLine, headers, resource, variantMap);
-        long lastAccess = Files.getLastModifiedTime(filePath).toMillis();
-        return new Entry(filePath, cacheEntry, lastAccess);
+        return new Entry(filePath, cacheEntry);
     }
 
     private static Map<String, String> loadVariantMap(JsonObject child) {
@@ -207,21 +188,20 @@ final class CacheStorage implements HttpCacheStorage {
         }
     }
 
-    private boolean writeSnapshot(Snapshot snapshot) {
+    private void writeSnapshot(Snapshot snapshot) {
         if (snapshot.version() == this.savedVersion) {
-            return false;
+            return;
         }
         if (this.writeJson(this.toJson(snapshot.entries()))) {
             this.savedVersion = snapshot.version();
-            return true;
         }
-        return false;
     }
 
     private void save() {
         synchronized (this.saveLock) {
             var snapshot = this.snapshot();
             this.writeSnapshot(snapshot);
+            this.processPendingDeletions(false);
             boolean changedAgain;
             synchronized (this.entries) {
                 changedAgain = this.changeVersion != snapshot.version();
@@ -236,6 +216,7 @@ final class CacheStorage implements HttpCacheStorage {
     void flush() {
         synchronized (this.saveLock) {
             this.writeSnapshot(this.snapshot());
+            this.processPendingDeletions(true);
         }
     }
 
@@ -328,6 +309,7 @@ final class CacheStorage implements HttpCacheStorage {
         if (path == null) {
             return;
         }
+        this.pendingDeletions.remove(path);
         var reference = this.fileReferences.get(path);
         if (reference == null) {
             reference = new FileReference(bytes);
@@ -351,43 +333,52 @@ final class CacheStorage implements HttpCacheStorage {
         return path;
     }
 
+    private void queueDeletion(@Nullable Path path) {
+        if (path != null) {
+            this.pendingDeletions.putIfAbsent(path, System.nanoTime());
+        }
+    }
+
+    private void processPendingDeletions(boolean force) {
+        synchronized (this.entries) {
+            long now = System.nanoTime();
+            var iterator = this.pendingDeletions.entrySet().iterator();
+            while (iterator.hasNext()) {
+                var pending = iterator.next();
+                if (force || now - pending.getValue() >= PENDING_DELETE_GRACE_NANOS) {
+                    iterator.remove();
+                    deleteFile(pending.getKey());
+                }
+            }
+        }
+    }
+
     private void evictIfNeeded(@Nullable String protectedUrl) {
         if (this.maxTotalBytes <= 0L) {
             return;
         }
-        List<Path> toDelete = new ArrayList<>();
         boolean changed = false;
         synchronized (this.entries) {
             if (this.totalBytes <= this.maxTotalBytes) {
                 return;
             }
-            var candidates = new ArrayList<>(this.entries.entrySet());
-            candidates.sort(Comparator.comparingLong(e -> e.getValue().lastAccess));
-            for (var candidate : candidates) {
-                if (this.totalBytes <= this.maxTotalBytes) {
-                    break;
-                }
+            var iterator = this.entries.entrySet().iterator();
+            while (iterator.hasNext() && this.totalBytes > this.maxTotalBytes) {
+                var candidate = iterator.next();
                 if (candidate.getKey().equals(protectedUrl)) {
                     continue;
                 }
-                Entry removed = this.entries.remove(candidate.getKey());
-                if (removed != null) {
-                    Path released = this.releaseReference(removed.path);
-                    if (released != null) {
-                        toDelete.add(released);
-                    }
-                    changed = true;
-                }
+                iterator.remove();
+                this.queueDeletion(this.releaseReference(candidate.getValue().path));
+                changed = true;
             }
         }
-        toDelete.forEach(CacheStorage::deleteFile);
         if (changed) {
             this.markDirty();
         }
     }
 
     void purgeMissingFiles() {
-        List<Path> toDelete = new ArrayList<>();
         boolean changed = false;
         synchronized (this.entries) {
             var iterator = this.entries.entrySet().iterator();
@@ -395,15 +386,11 @@ final class CacheStorage implements HttpCacheStorage {
                 var entry = iterator.next().getValue();
                 if (entry.path != null && !Files.isRegularFile(entry.path)) {
                     iterator.remove();
-                    Path released = this.releaseReference(entry.path);
-                    if (released != null) {
-                        toDelete.add(released);
-                    }
+                    this.queueDeletion(this.releaseReference(entry.path));
                     changed = true;
                 }
             }
         }
-        toDelete.forEach(CacheStorage::deleteFile);
         if (changed) {
             this.markDirty();
         }
@@ -425,45 +412,42 @@ final class CacheStorage implements HttpCacheStorage {
     public HttpCacheEntry getEntry(String url) {
         synchronized (this.entries) {
             var entry = this.entries.get(url);
-            if (entry == null) {
-                return null;
-            }
-            entry.lastAccess = System.currentTimeMillis();
-            return entry.cacheEntry;
+            return entry == null ? null : entry.cacheEntry;
         }
     }
 
     @Override
-    public void putEntry(String url, HttpCacheEntry entry) throws IOException {
+    public void putEntry(String url, HttpCacheEntry entry) {
         Path newPath = pathOf(entry);
         long newBytes = resourceBytes(entry);
-        Path toDelete;
         synchronized (this.entries) {
-            Entry previous = this.entries.put(url, new Entry(newPath, entry, System.currentTimeMillis()));
+            Entry previous = this.entries.put(url, new Entry(newPath, entry));
             this.retainReference(newPath, newBytes);
-            toDelete = previous != null ? this.releaseReference(previous.path) : null;
+            if (previous != null) {
+                this.queueDeletion(this.releaseReference(previous.path));
+            }
         }
-        deleteFile(toDelete);
         this.markDirty();
         this.evictIfNeeded(url);
     }
 
     @Override
     public void removeEntry(String url) {
-        Path toDelete;
+        boolean removed;
         synchronized (this.entries) {
             Entry previous = this.entries.remove(url);
-            toDelete = previous != null ? this.releaseReference(previous.path) : null;
+            removed = previous != null;
+            if (removed) {
+                this.queueDeletion(this.releaseReference(previous.path));
+            }
         }
-        if (toDelete != null) {
-            deleteFile(toDelete);
+        if (removed) {
             this.markDirty();
         }
     }
 
     @Override
     public void updateEntry(String url, HttpCacheUpdateCallback cb) throws IOException {
-        Path toDelete = null;
         boolean changed = false;
         synchronized (this.entries) {
             Entry previous = this.entries.get(url);
@@ -472,20 +456,19 @@ final class CacheStorage implements HttpCacheStorage {
             if (updated == null) {
                 if (previous != null) {
                     this.entries.remove(url);
-                    toDelete = this.releaseReference(previous.path);
+                    this.queueDeletion(this.releaseReference(previous.path));
                     changed = true;
                 }
             } else if (updated != existing) {
                 Path newPath = pathOf(updated);
-                this.entries.put(url, new Entry(newPath, updated, System.currentTimeMillis()));
+                this.entries.put(url, new Entry(newPath, updated));
                 this.retainReference(newPath, resourceBytes(updated));
                 if (previous != null) {
-                    toDelete = this.releaseReference(previous.path);
+                    this.queueDeletion(this.releaseReference(previous.path));
                 }
                 changed = true;
             }
         }
-        deleteFile(toDelete);
         if (changed) {
             this.markDirty();
             this.evictIfNeeded(url);

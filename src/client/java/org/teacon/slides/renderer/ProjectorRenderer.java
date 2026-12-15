@@ -8,6 +8,8 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.teacon.slides.config.Config;
 import org.teacon.slides.projector.ProjectorBlock;
 import org.teacon.slides.projector.ProjectorBlockEntity;
@@ -15,6 +17,7 @@ import org.teacon.slides.slide.Slide;
 
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED;
 
+@NullMarked
 public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEntity, ProjectorRenderState> {
 
     public ProjectorRenderer() {
@@ -27,7 +30,7 @@ public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlo
 
     @Override
     public void extractRenderState(ProjectorBlockEntity blockEntity, ProjectorRenderState state, float partialTick,
-                                   Vec3 cameraPos, ModelFeatureRenderer.CrumblingOverlay crumblingOverlay) {
+                                   Vec3 cameraPos, ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay) {
         BlockEntityRenderer.super.extractRenderState(blockEntity, state, partialTick, cameraPos, crumblingOverlay);
 
         BlockState blockState = blockEntity.getBlockState();
@@ -69,9 +72,8 @@ public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlo
             return;
         }
 
-        state.updateTransformCache(state.blockPos);
-        if (camera.isFrustumCaptured && camera.cullFrustum != null
-                && !camera.cullFrustum.isVisible(state.worldBounds())) {
+        state.updateTransform(state.blockPos);
+        if (camera.isFrustumCaptured && !camera.cullFrustum.isVisible(state.worldBounds())) {
             return;
         }
 

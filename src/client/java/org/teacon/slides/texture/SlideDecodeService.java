@@ -21,13 +21,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.Iterator;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -59,7 +53,7 @@ public final class SlideDecodeService {
         }
 
         boolean gif = GIFDecoder.checkMagic(data);
-        ImageDimensions dimensions = gif ? readGifDimensions(data) : readImageDimensions(data);
+        ImageHeaderParser.Dimensions dimensions = gif ? ImageHeaderParser.readGif(data) : ImageHeaderParser.read(data);
         if (dimensions == null) {
             // Unknown format or truncated header: use the normal synchronous path.
             return createSync(data);
@@ -77,17 +71,12 @@ public final class SlideDecodeService {
             return CompletableFuture.failedFuture(new IOException(message));
         }
 
-        long bytes = gif ? estimateGifBytes(dimensions.width(), dimensions.height())
+        long bytes = gif ? estimateGifBytes(dimensions.width(), dimensions.height(), data.length)
                 : estimateStaticBytes(dimensions.width(), dimensions.height(), data.length);
-        if (bytes > memoryLimitBytes()) {
-            Slideshow.LOGGER.debug("Async decode request ({} bytes) exceeds off-heap budget ({} MB), decoding synchronously",
-                    bytes, Config.getAsyncDecodeMemoryMB());
-            return createSync(data);
-        }
 
         Identifier identifier = SlideTextures.nextIdentifier();
         DecodeRequest request = new DecodeRequest(data, dimensions, identifier, gif, bytes);
-        request.result.whenComplete((provider, error) -> {
+        request.result.whenComplete((_, _) -> {
             if (request.result.isCancelled()) {
                 cancelRequest(request);
             }
@@ -109,7 +98,7 @@ public final class SlideDecodeService {
             PendingUpload upload = null;
             PendingUpload cancelledUpload = null;
             synchronized (UPLOAD_LOCK) {
-                while (!UPLOADS.isEmpty()) {
+                if (!UPLOADS.isEmpty()) {
                     PendingUpload candidate = UPLOADS.pollFirst();
                     DecodeRequest request = candidate.request;
                     if (request.pendingUpload == candidate) {
@@ -117,14 +106,16 @@ public final class SlideDecodeService {
                     }
                     if (request.cancelled) {
                         cancelledUpload = candidate;
-                        break;
+                    } else {
+                        upload = candidate;
                     }
-                    upload = candidate;
-                    break;
                 }
             }
             if (cancelledUpload != null) {
                 cancelledUpload.cleanupPrepared();
+                if (System.nanoTime() >= deadline) {
+                    return;
+                }
                 continue;
             }
             if (upload == null) {
@@ -150,25 +141,14 @@ public final class SlideDecodeService {
         return gif ? new AnimatedTextureProvider(data) : new StaticTextureProvider(data);
     }
 
-    private static void fallbackSync(DecodeRequest request) {
-        CompletableFuture.supplyAsync(() -> decodeSync(request.data, request.gif), RENDER_EXECUTOR)
-                .whenComplete((provider, error) -> {
-                    if (request.result.isCancelled()) {
-                        if (provider != null) {
-                            provider.close();
-                        }
-                    } else if (error != null) {
-                        request.result.completeExceptionally(unwrap(error));
-                    } else if (provider != null && !request.result.complete(provider)) {
-                        provider.close();
-                    }
-                });
-    }
-
     private static void performUpload(PendingUpload upload) {
         DecodeRequest request = upload.request;
         TextureProvider provider = null;
         try {
+            if (request.cancelled) {
+                upload.cleanupPrepared();
+                return;
+            }
             if (upload.gif != null) {
                 provider = uploadGif(upload.gif);
             } else {
@@ -230,7 +210,6 @@ public final class SlideDecodeService {
             if (PENDING.isEmpty()) {
                 return;
             }
-            ThreadPoolExecutor executor = getExecutor();
             Iterator<DecodeRequest> iterator = PENDING.iterator();
             while (iterator.hasNext()) {
                 DecodeRequest request = iterator.next();
@@ -238,16 +217,15 @@ public final class SlideDecodeService {
                     iterator.remove();
                     continue;
                 }
-                if (request.reservationBytes > memoryLimitBytes()) {
-                    iterator.remove();
-                    fallbackSync(request);
+                MemoryReservation reserved = tryReserve(request.reservationBytes);
+                if (reserved == null && request.reservationBytes > memoryLimitBytes()) {
+                    reserved = tryReserveExclusive(request.reservationBytes);
+                }
+                if (reserved == null) {
                     continue;
                 }
-                MemoryReservation reservation = tryReserve(request.reservationBytes);
-                if (reservation == null) {
-                    continue;
-                }
-                if (executeRaw(executor, () -> runDecode(request, reservation))) {
+                final MemoryReservation reservation = reserved;
+                if (execute(() -> runDecode(request, reservation))) {
                     iterator.remove();
                 } else {
                     reservation.releaseInternal();
@@ -267,20 +245,30 @@ public final class SlideDecodeService {
                 PreparedGif prepared = prepareGif(request.data, request.dimensions,
                         request.identifier, reservation);
                 reservationHandled = true;
-                if (request.cancelled) {
+                try {
+                    if (request.cancelled) {
+                        prepared.cleanup();
+                        return;
+                    }
+                    enqueueUpload(request, PendingUpload.ofGif(request, prepared));
+                } catch (Throwable t) {
                     prepared.cleanup();
-                    return;
+                    throw t;
                 }
-                enqueueUpload(request, PendingUpload.ofGif(request, prepared));
             } else {
                 PreparedStatic prepared = prepareStatic(request.data, request.dimensions,
                         request.identifier, reservation);
                 reservationHandled = true;
-                if (request.cancelled) {
+                try {
+                    if (request.cancelled) {
+                        prepared.cleanup();
+                        return;
+                    }
+                    enqueueUpload(request, PendingUpload.ofStatic(request, prepared));
+                } catch (Throwable t) {
                     prepared.cleanup();
-                    return;
+                    throw t;
                 }
-                enqueueUpload(request, PendingUpload.ofStatic(request, prepared));
             }
         } catch (Throwable t) {
             request.result.completeExceptionally(unwrap(t));
@@ -292,7 +280,7 @@ public final class SlideDecodeService {
         }
     }
 
-    private static PreparedGif prepareGif(byte[] data, ImageDimensions expected,
+    private static PreparedGif prepareGif(byte[] data, ImageHeaderParser.Dimensions expected,
                                           Identifier identifier, MemoryReservation reservation) {
         NativeImage image = null;
         try {
@@ -306,7 +294,7 @@ public final class SlideDecodeService {
                 throw new IOException("Image is too big: " + width + "x" + height);
             }
             if (width != expected.width() || height != expected.height()
-                    || estimateGifBytes(width, height) > reservation.bytes()) {
+                    || estimateGifBytes(width, height, data.length) > reservation.bytes()) {
                 throw new IOException("GIF dimensions changed during decoding");
             }
 
@@ -325,12 +313,12 @@ public final class SlideDecodeService {
         }
     }
 
-    private static PreparedStatic prepareStatic(byte[] data, ImageDimensions expected,
+    private static PreparedStatic prepareStatic(byte[] data, ImageHeaderParser.Dimensions expected,
                                                 Identifier identifier, MemoryReservation reservation) {
         NativeImage image = null;
         NativeImage[] mipmaps = null;
         try {
-            image = NativeImage.read(data);
+            image = NativeImageReader.read(data);
             int sourceWidth = image.getWidth();
             int sourceHeight = image.getHeight();
             if (sourceWidth <= 0 || sourceHeight <= 0) {
@@ -354,7 +342,7 @@ public final class SlideDecodeService {
                 image = null;
                 return prepared;
             }
-            int maxLevel = StaticTextureProvider.clampMipLevel(width, height, StaticTextureProvider.MAX_MIP_LEVEL);
+            int maxLevel = StaticTextureProvider.clampMipLevel(width, height);
             mipmaps = MipmapGenerator.generateMipLevels(identifier, new NativeImage[]{image}, maxLevel,
                     MipmapStrategy.AUTO, 0.0F, transparency);
             PreparedStatic prepared = new PreparedStatic(identifier, width, height, mipmaps, null,
@@ -390,9 +378,9 @@ public final class SlideDecodeService {
         try {
             GpuDevice device = RenderSystem.getDevice();
             texture = SlideTextures.createTexture("Slideshow GIF " + prepared.identifier,
-                    prepared.width, prepared.height, 1);
+                    prepared.width, prepared.height);
             view = device.createTextureView(texture);
-            GpuSampler sampler = SlideTextures.createSampler(FilterMode.LINEAR, FilterMode.NEAREST, false);
+            GpuSampler sampler = SlideTextures.createSampler(FilterMode.NEAREST, false);
             resources = new TextureResources(texture, view, sampler);
 
             prepared.image.writeToGpuTexture(device.createCommandEncoder(), texture);
@@ -404,51 +392,29 @@ public final class SlideDecodeService {
             resources = null;
             return provider;
         } catch (Throwable t) {
-            if (resources != null) {
-                try {
-                    resources.close();
-                } catch (Throwable ignored) {
-                }
-            } else {
-                if (view != null) {
-                    try {
-                        view.close();
-                    } catch (Throwable ignored) {
-                    }
-                }
-                if (texture != null) {
-                    try {
-                        texture.close();
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
+            SlideTextures.cleanupGpuResources(resources, view, texture);
             Slideshow.LOGGER.warn("Failed to generate texture", t);
             throw new CompletionException(t);
         }
     }
 
     static boolean execute(Runnable task) {
-        try {
-            getExecutor().execute(task);
-            return true;
-        } catch (RejectedExecutionException e) {
-            return false;
-        }
-    }
-
-    private static boolean executeRaw(ThreadPoolExecutor executor, Runnable task) {
-        try {
-            executor.execute(task);
-            return true;
-        } catch (RejectedExecutionException e) {
-            return false;
+        while (true) {
+            ThreadPoolExecutor executor = getExecutor();
+            try {
+                executor.execute(task);
+                return true;
+            } catch (RejectedExecutionException e) {
+                if (getExecutor() == executor) {
+                    return false;
+                }
+            }
         }
     }
 
     private static ThreadPoolExecutor getExecutor() {
-        int threads = Math.max(Config.MIN_ASYNC_DECODE_THREADS,
-                Math.min(Config.MAX_ASYNC_DECODE_THREADS, Config.getAsyncDecodeThreads()));
+        int threads = Math.clamp(Config.getAsyncDecodeThreads(),
+                Config.MIN_ASYNC_DECODE_THREADS, Config.MAX_ASYNC_DECODE_THREADS);
         ThreadPoolExecutor executor = sExecutor;
         if (executor != null && !executor.isShutdown() && executor.getMaximumPoolSize() == threads) {
             return executor;
@@ -459,25 +425,28 @@ public final class SlideDecodeService {
                 if (executor != null) {
                     executor.shutdown();
                 }
-                int queueCapacity = Math.max(16, threads * 8);
-                ThreadPoolExecutor created = new ThreadPoolExecutor(threads, threads,
-                        0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(queueCapacity),
-                        runnable -> {
-                            Thread thread = new Thread(runnable,
-                                    "SlideShow-Decode-" + THREAD_INDEX.incrementAndGet());
-                            thread.setDaemon(true);
-                            return thread;
-                        },
-                        new ThreadPoolExecutor.AbortPolicy());
-                sExecutor = executor = created;
+                sExecutor = executor = createExecutor(threads);
             }
             return executor;
         }
     }
 
+    private static ThreadPoolExecutor createExecutor(int threads) {
+        int queueCapacity = Math.max(16, threads * 8);
+        return new ThreadPoolExecutor(threads, threads,
+                0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(queueCapacity),
+                runnable -> {
+                    Thread thread = new Thread(runnable,
+                            "SlideShow-Decode-" + THREAD_INDEX.incrementAndGet());
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
+    }
+
     private static long memoryLimitBytes() {
-        int mb = Math.max(Config.MIN_ASYNC_DECODE_MEMORY_MB,
-                Math.min(Config.MAX_ASYNC_DECODE_MEMORY_MB, Config.getAsyncDecodeMemoryMB()));
+        int mb = Math.clamp(Config.getAsyncDecodeMemoryMB(),
+                Config.MIN_ASYNC_DECODE_MEMORY_MB, Config.MAX_ASYNC_DECODE_MEMORY_MB);
         return (long) mb * 1024L * 1024L;
     }
 
@@ -494,8 +463,12 @@ public final class SlideDecodeService {
         }
     }
 
+    private static MemoryReservation tryReserveExclusive(long bytes) {
+        return RESERVED_BYTES.compareAndSet(0L, bytes) ? new MemoryReservation(bytes) : null;
+    }
+
     private static long estimateStaticBytes(int width, int height, int dataLength) {
-        int maxLevel = StaticTextureProvider.clampMipLevel(width, height, StaticTextureProvider.MAX_MIP_LEVEL);
+        int maxLevel = StaticTextureProvider.clampMipLevel(width, height);
         long total = 0L;
         for (int level = 0; level <= maxLevel; ++level) {
             long w = Math.max(1, width >> level);
@@ -505,8 +478,8 @@ public final class SlideDecodeService {
         return total + Math.max(0, dataLength);
     }
 
-    private static long estimateGifBytes(int width, int height) {
-        return (long) width * height * 4L;
+    private static long estimateGifBytes(int width, int height, int dataLength) {
+        return 9L * width * height + Math.max(0, dataLength) + 4096L;
     }
 
     private static CompletionException unwrap(Throwable t) {
@@ -523,131 +496,9 @@ public final class SlideDecodeService {
         }
     }
 
-    private static ImageDimensions readGifDimensions(byte[] data) {
-        if (!GIFDecoder.checkMagic(data) || data.length < 10) {
-            return null;
-        }
-        int width = (data[6] & 0xFF) | ((data[7] & 0xFF) << 8);
-        int height = (data[8] & 0xFF) | ((data[9] & 0xFF) << 8);
-        return width > 0 && height > 0 ? new ImageDimensions(width, height) : null;
-    }
-
-    private static ImageDimensions readImageDimensions(byte[] data) {
-        ImageDimensions dimensions = readPngDimensions(data);
-        if (dimensions == null) {
-            dimensions = readJpegDimensions(data);
-        }
-        if (dimensions == null) {
-            dimensions = readBmpDimensions(data);
-        }
-        return dimensions;
-    }
-
-    private static ImageDimensions readPngDimensions(byte[] data) {
-        if (data.length < 24) {
-            return null;
-        }
-        if ((data[0] & 0xFF) != 0x89 || data[1] != 'P' || data[2] != 'N' || data[3] != 'G'
-                || data[4] != 0x0D || data[5] != 0x0A || data[6] != 0x1A || data[7] != 0x0A) {
-            return null;
-        }
-        if (readIntBE(data, 8) != 13
-                || data[12] != 'I' || data[13] != 'H' || data[14] != 'D' || data[15] != 'R') {
-            return null;
-        }
-        int width = readIntBE(data, 16);
-        int height = readIntBE(data, 20);
-        return width > 0 && height > 0 ? new ImageDimensions(width, height) : null;
-    }
-
-    private static ImageDimensions readJpegDimensions(byte[] data) {
-        if (data.length < 4 || (data[0] & 0xFF) != 0xFF || (data[1] & 0xFF) != 0xD8) {
-            return null;
-        }
-        int pos = 2;
-        while (pos + 1 < data.length) {
-            if ((data[pos] & 0xFF) != 0xFF) {
-                pos++;
-                continue;
-            }
-            while (pos < data.length && (data[pos] & 0xFF) == 0xFF) {
-                pos++;
-            }
-            if (pos >= data.length) {
-                return null;
-            }
-            int marker = data[pos] & 0xFF;
-            pos++;
-            if (marker == 0x00 || marker == 0x01 || marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7)) {
-                continue;
-            }
-            if (marker == 0xD9 || marker == 0xDA) {
-                return null;
-            }
-            if (pos + 2 > data.length) {
-                return null;
-            }
-            int segmentLength = ((data[pos] & 0xFF) << 8) | (data[pos + 1] & 0xFF);
-            if (segmentLength < 2 || pos + segmentLength > data.length) {
-                return null;
-            }
-            if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
-                if (segmentLength < 7) {
-                    return null;
-                }
-                int height = ((data[pos + 3] & 0xFF) << 8) | (data[pos + 4] & 0xFF);
-                int width = ((data[pos + 5] & 0xFF) << 8) | (data[pos + 6] & 0xFF);
-                return width > 0 && height > 0 ? new ImageDimensions(width, height) : null;
-            }
-            pos += segmentLength;
-        }
-        return null;
-    }
-
-    private static ImageDimensions readBmpDimensions(byte[] data) {
-        if (data.length < 26 || data[0] != 'B' || data[1] != 'M') {
-            return null;
-        }
-        int dibHeaderSize = readIntLE(data, 14);
-        int width;
-        int height;
-        if (dibHeaderSize == 12) {
-            // BITMAPCOREHEADER uses 16-bit unsigned dimensions
-            width = (data[18] & 0xFF) | ((data[19] & 0xFF) << 8);
-            height = (data[20] & 0xFF) | ((data[21] & 0xFF) << 8);
-        } else {
-            width = readIntLE(data, 18);
-            height = readIntLE(data, 22);
-        }
-        if (width <= 0 || height == 0 || height == Integer.MIN_VALUE) {
-            return null;
-        }
-        if (height < 0) {
-            height = -height;
-        }
-        return new ImageDimensions(width, height);
-    }
-
-    private static int readIntBE(byte[] data, int offset) {
-        return ((data[offset] & 0xFF) << 24)
-                | ((data[offset + 1] & 0xFF) << 16)
-                | ((data[offset + 2] & 0xFF) << 8)
-                | (data[offset + 3] & 0xFF);
-    }
-
-    private static int readIntLE(byte[] data, int offset) {
-        return (data[offset] & 0xFF)
-                | ((data[offset + 1] & 0xFF) << 8)
-                | ((data[offset + 2] & 0xFF) << 16)
-                | ((data[offset + 3] & 0xFF) << 24);
-    }
-
-    private record ImageDimensions(int width, int height) {
-    }
-
     private static final class DecodeRequest {
         final byte[] data;
-        final ImageDimensions dimensions;
+        final ImageHeaderParser.Dimensions dimensions;
         final Identifier identifier;
         final boolean gif;
         final long reservationBytes;
@@ -655,7 +506,7 @@ public final class SlideDecodeService {
         volatile boolean cancelled;
         volatile PendingUpload pendingUpload; // guarded by UPLOAD_LOCK
 
-        DecodeRequest(byte[] data, ImageDimensions dimensions, Identifier identifier,
+        DecodeRequest(byte[] data, ImageHeaderParser.Dimensions dimensions, Identifier identifier,
                       boolean gif, long reservationBytes) {
             this.data = data;
             this.dimensions = dimensions;
@@ -691,17 +542,7 @@ public final class SlideDecodeService {
         }
     }
 
-    private static final class PendingUpload {
-        final DecodeRequest request;
-        final PreparedStatic staticImage;
-        final PreparedGif gif;
-
-        private PendingUpload(DecodeRequest request, PreparedStatic staticImage, PreparedGif gif) {
-            this.request = request;
-            this.staticImage = staticImage;
-            this.gif = gif;
-        }
-
+    private record PendingUpload(DecodeRequest request, PreparedStatic staticImage, PreparedGif gif) {
         static PendingUpload ofStatic(DecodeRequest request, PreparedStatic prepared) {
             return new PendingUpload(request, prepared, null);
         }

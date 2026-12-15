@@ -1,40 +1,46 @@
 {
-	"schemaVersion": 1,
-	"id": "slide_show",
-	"version": "${version}",
-	"name": "Slide Show",
-	"description": "Minecraft mod, adding a projector that can display online images.",
-	"authors": [
-		"TeaConMC", "BloCamLimb", "3TUSK", "ustc-zzzz", "Jonathan", "zbx1425","AIDA64S"
-	],
-	"contact": {
-		"homepage": "https://modrinth.com/mod/slideshow-fabric",
-		"sources": "https://github.com/AIDA64S/Slideshow"
-	},
-	"license": "BSD-3-Clause",
-	"icon": "icon.png",
-	"environment": "*",
-	"entrypoints": {
-		"main": [
-			"org.teacon.slides.Slideshow"
-		],
-		"client": [
-			"org.teacon.slides.SlideshowClient"
-		],
-		"modmenu": [
-			"org.teacon.slides.SlideshowMenu"
-		]
-	},
-	"mixins": [
-		{
-			"config": "slide_show.client.mixins.json",
-			"environment": "client"
-		}
-	],
-	"depends": {
-		"fabricloader": ">=0.20.1",
-		"minecraft": "~26.4",
-		"java": ">=25",
-		"fabric-api": "*"
-	}
+  "schemaVersion": 1,
+  "id": "slide_show",
+  "version": "${version}",
+  "name": "Slide Show",
+  "description": "Minecraft mod, adding a projector that can display online images.",
+  "authors": [
+    "TeaConMC",
+    "BloCamLimb",
+    "3TUSK",
+    "ustc-zzzz",
+    "Jonathan",
+    "zbx1425",
+    "AIDA64S"
+  ],
+  "contact": {
+    "homepage": "https://modrinth.com/mod/slideshow-fabric",
+    "sources": "https://github.com/AIDA64S/Slideshow"
+  },
+  "license": "BSD-3-Clause",
+  "icon": "icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "org.teacon.slides.Slideshow"
+    ],
+    "client": [
+      "org.teacon.slides.SlideshowClient"
+    ],
+    "modmenu": [
+      "org.teacon.slides.SlideshowMenu"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "slide_show.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
 }
