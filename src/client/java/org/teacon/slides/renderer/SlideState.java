@@ -24,30 +24,17 @@ public final class SlideState {
         sCache = new AtomicReference<>(new ConcurrentHashMap<>());
     }
 
-    private static int cleanerTimer = 0;
     private static long animationTick = 0L;
 
-    private static final int RECYCLE_SECONDS = 120; // 2min
-    private static final int RETRY_INTERVAL_SECONDS = 30; // 30s
-    private static final int CLEANER_INTERVAL_SECONDS = 720; // 12min
-
+    private static final int RECYCLE_SECONDS = 120;
+    private static final int RETRY_INTERVAL_SECONDS = 30;
 
     public static void tick(Minecraft minecraft) {
-        // Fallback drain for the paced GPU upload queue (normally drained after each frame render pass).
         SlideDecodeService.processUploads();
-        if (!minecraft.isPaused()) {
-            if (++animationTick % 20 == 0) {
-                ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
-                if (!map.isEmpty()) {
-                    map.entrySet().removeIf(entry -> entry.getValue().update());
-                }
-                if (++cleanerTimer > CLEANER_INTERVAL_SECONDS) {
-                    int n = ImageCache.getInstance().cleanResources();
-                    if (n != 0) {
-                        Slideshow.LOGGER.debug("Cleanup {} http cache image resources", n);
-                    }
-                    cleanerTimer = 0;
-                }
+        if (!minecraft.isPaused() && ++animationTick % 20 == 0) {
+            ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
+            if (!map.isEmpty()) {
+                map.entrySet().removeIf(entry -> entry.getValue().update());
             }
         }
     }
@@ -98,7 +85,7 @@ public final class SlideState {
             mSlide = Slide.loading();
             mState = State.LOADING;
             mCounter = RECYCLE_SECONDS;
-            ImageCache.getInstance().getResource(uri, true).thenCompose(data -> {
+            ImageCache.getInstance().getResource(uri).thenCompose(data -> {
                 if (mCancelled) {
                     return CompletableFuture.failedFuture(new CancellationException("Slide removed"));
                 }
@@ -117,7 +104,6 @@ public final class SlideState {
                     mSlide = Slide.make(textureProvider);
                     mState = State.LOADED;
                 } else {
-                    // timeout or cancellation
                     Minecraft.getInstance().execute(textureProvider::close);
                 }
             }).exceptionally(e -> {
@@ -161,7 +147,6 @@ public final class SlideState {
                     mSlide.close();
                 } else if (mState == State.LOADING) {
                     assert mSlide == Slide.loading();
-                    // timeout
                     cancelLoading();
                 } else {
                     assert mSlide instanceof IconSlide;
@@ -175,22 +160,17 @@ public final class SlideState {
 
     @Nullable
     public static URI createURI(@Nonnull String location) {
-        if (!location.isEmpty()) {
-            try {
-                return URI.create(location);
-            } catch (Exception e) {
-                return null;
-            }
+        if (location.isEmpty()) {
+            return null;
         }
-        return null;
-    }
-
-    @Nonnull
-    private static CompletableFuture<TextureProvider> createTexture(byte[] data) {
-        return SlideDecodeService.createTexture(data);
+        try {
+            return URI.create(location);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     public enum State {
-        FAILED, LOADING, NORMAL, LOADED;
+        FAILED, LOADING, LOADED
     }
 }
