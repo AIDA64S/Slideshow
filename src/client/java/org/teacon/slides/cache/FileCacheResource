@@ -1,0 +1,42 @@
+package org.teacon.slides.cache;
+
+import org.apache.http.client.cache.Resource;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+final class FileCacheResource implements Resource {
+    private static final long serialVersionUID = 1L;
+
+    private final Path path;
+    private final long length;
+
+    FileCacheResource(Path path, long length) {
+        this.path = path;
+        this.length = length;
+    }
+
+    Path path() {
+        return this.path;
+    }
+
+    @Override
+    public InputStream getInputStream() throws IOException {
+        return Files.newInputStream(this.path);
+    }
+
+    @Override
+    public long length() {
+        return this.length;
+    }
+
+    @Override
+    public void dispose() {
+        try {
+            Files.deleteIfExists(this.path);
+        } catch (IOException ignored) {
+        }
+    }
+}
