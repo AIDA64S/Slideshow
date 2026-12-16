@@ -8,7 +8,6 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.MipmapGenerator;
 import net.minecraft.client.renderer.texture.MipmapStrategy;
@@ -17,6 +16,7 @@ import net.minecraft.resources.Identifier;
 import org.teacon.slides.Slideshow;
 import org.teacon.slides.config.Config;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
@@ -27,12 +27,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Coordinates optional experimental off-thread image decoding.
+ * Coordinates off-thread image decoding.
  * CPU decoding happens on a bounded worker pool, while all GPU work stays on the render thread.
  * Requests wait for the off-heap memory budget instead of falling back to render-thread decoding.
  */
 public final class SlideDecodeService {
-    private static final Executor RENDER_EXECUTOR = r -> Minecraft.getInstance().execute(r);
     private static final AtomicLong RESERVED_BYTES = new AtomicLong();
     private static final AtomicInteger THREAD_INDEX = new AtomicInteger();
     private static final Object EXECUTOR_LOCK = new Object();
@@ -48,30 +47,17 @@ public final class SlideDecodeService {
     }
 
     public static CompletableFuture<TextureProvider> createTexture(byte[] data) {
-        if (!Config.isAsyncDecodeEnabled()) {
-            return createSync(data);
-        }
-
         boolean gif = GIFDecoder.checkMagic(data);
         ImageHeaderParser.Dimensions dimensions = gif ? ImageHeaderParser.readGif(data) : ImageHeaderParser.read(data);
-        if (dimensions == null) {
-            // Unknown format or truncated header: use the normal synchronous path.
-            return createSync(data);
-        }
-        if (!gif) {
-            long pixels = (long) dimensions.width() * dimensions.height();
-            if (pixels < Config.getAsyncDecodeThresholdPixels()) {
-                return createSync(data);
-            }
-        }
-        if (dimensions.width() > TextureProvider.MAX_TEXTURE_SIZE
-                || dimensions.height() > TextureProvider.MAX_TEXTURE_SIZE) {
+        if (dimensions != null && (dimensions.width() > TextureProvider.MAX_TEXTURE_SIZE
+                || dimensions.height() > TextureProvider.MAX_TEXTURE_SIZE)) {
             String message = "Image is too big: " + dimensions.width() + "x" + dimensions.height();
             Slideshow.LOGGER.warn("Failed to generate texture: {}", message);
             return CompletableFuture.failedFuture(new IOException(message));
         }
 
-        long bytes = gif ? estimateGifBytes(dimensions.width(), dimensions.height(), data.length)
+        long bytes = dimensions == null ? estimateUnknownBytes(data.length)
+                : gif ? estimateGifBytes(dimensions.width(), dimensions.height(), data.length)
                 : estimateStaticBytes(dimensions.width(), dimensions.height(), data.length);
 
         Identifier identifier = SlideTextures.nextIdentifier();
@@ -130,15 +116,6 @@ public final class SlideDecodeService {
 
     public static void onConfigChanged() {
         schedulePending();
-    }
-
-    private static CompletableFuture<TextureProvider> createSync(byte[] data) {
-        boolean gif = GIFDecoder.checkMagic(data);
-        return CompletableFuture.supplyAsync(() -> decodeSync(data, gif), RENDER_EXECUTOR);
-    }
-
-    private static TextureProvider decodeSync(byte[] data, boolean gif) {
-        return gif ? new AnimatedTextureProvider(data) : new StaticTextureProvider(data);
     }
 
     private static void performUpload(PendingUpload upload) {
@@ -280,7 +257,7 @@ public final class SlideDecodeService {
         }
     }
 
-    private static PreparedGif prepareGif(byte[] data, ImageHeaderParser.Dimensions expected,
+    private static PreparedGif prepareGif(byte[] data, @Nullable ImageHeaderParser.Dimensions expected,
                                           Identifier identifier, MemoryReservation reservation) {
         NativeImage image = null;
         try {
@@ -293,9 +270,14 @@ public final class SlideDecodeService {
             if (width > TextureProvider.MAX_TEXTURE_SIZE || height > TextureProvider.MAX_TEXTURE_SIZE) {
                 throw new IOException("Image is too big: " + width + "x" + height);
             }
-            if (width != expected.width() || height != expected.height()
-                    || estimateGifBytes(width, height, data.length) > reservation.bytes()) {
-                throw new IOException("GIF dimensions changed during decoding");
+            long requiredBytes = estimateGifBytes(width, height, data.length);
+            if (expected != null) {
+                if (width != expected.width() || height != expected.height()
+                        || requiredBytes > reservation.bytes()) {
+                    throw new IOException("GIF dimensions changed during decoding");
+                }
+            } else {
+                growReservation(reservation, requiredBytes);
             }
 
             image = new NativeImage(width, height, true);
@@ -313,7 +295,7 @@ public final class SlideDecodeService {
         }
     }
 
-    private static PreparedStatic prepareStatic(byte[] data, ImageHeaderParser.Dimensions expected,
+    private static PreparedStatic prepareStatic(byte[] data, @Nullable ImageHeaderParser.Dimensions expected,
                                                 Identifier identifier, MemoryReservation reservation) {
         NativeImage image = null;
         NativeImage[] mipmaps = null;
@@ -327,9 +309,14 @@ public final class SlideDecodeService {
             if (sourceWidth > TextureProvider.MAX_TEXTURE_SIZE || sourceHeight > TextureProvider.MAX_TEXTURE_SIZE) {
                 throw new IOException("Image is too big: " + sourceWidth + "x" + sourceHeight);
             }
-            if (sourceWidth != expected.width() || sourceHeight != expected.height()
-                    || estimateStaticBytes(sourceWidth, sourceHeight, data.length) > reservation.bytes()) {
-                throw new IOException("Image dimensions changed during decoding");
+            long requiredBytes = estimateStaticBytes(sourceWidth, sourceHeight, data.length);
+            if (expected != null) {
+                if (sourceWidth != expected.width() || sourceHeight != expected.height()
+                        || requiredBytes > reservation.bytes()) {
+                    throw new IOException("Image dimensions changed during decoding");
+                }
+            } else {
+                growReservation(reservation, requiredBytes);
             }
 
             image = StaticTextureProvider.downscaleIfNeeded(image, Config.getMaxTextureSize());
@@ -482,6 +469,19 @@ public final class SlideDecodeService {
         return 9L * width * height + Math.max(0, dataLength) + 4096L;
     }
 
+    private static long estimateUnknownBytes(int dataLength) {
+        // The header could not be parsed: reserve the compressed data plus a minimal buffer,
+        // then grow the reservation once the worker discovers the real dimensions.
+        return Math.max(0, dataLength) + 4096L;
+    }
+
+    private static void growReservation(MemoryReservation reservation, long requiredBytes) throws IOException {
+        long additional = requiredBytes - reservation.bytes();
+        if (additional > 0 && !reservation.tryGrow(additional)) {
+            throw new IOException("Decode memory budget exceeded");
+        }
+    }
+
     private static CompletionException unwrap(Throwable t) {
         return t instanceof CompletionException completionException
                 ? completionException : new CompletionException(t);
@@ -498,6 +498,7 @@ public final class SlideDecodeService {
 
     private static final class DecodeRequest {
         final byte[] data;
+        @Nullable
         final ImageHeaderParser.Dimensions dimensions;
         final Identifier identifier;
         final boolean gif;
@@ -506,7 +507,7 @@ public final class SlideDecodeService {
         volatile boolean cancelled;
         volatile PendingUpload pendingUpload; // guarded by UPLOAD_LOCK
 
-        DecodeRequest(byte[] data, ImageHeaderParser.Dimensions dimensions, Identifier identifier,
+        DecodeRequest(byte[] data, @Nullable ImageHeaderParser.Dimensions dimensions, Identifier identifier,
                       boolean gif, long reservationBytes) {
             this.data = data;
             this.dimensions = dimensions;
@@ -517,28 +518,59 @@ public final class SlideDecodeService {
     }
 
     static final class MemoryReservation {
-        private final long bytes;
-        private final AtomicBoolean released = new AtomicBoolean();
+        private long bytes;
+        private boolean released;
 
         MemoryReservation(long bytes) {
             this.bytes = bytes;
         }
 
-        long bytes() {
+        synchronized long bytes() {
             return bytes;
         }
 
+        synchronized boolean tryGrow(long additional) {
+            if (released) {
+                return false;
+            }
+            if (additional <= 0) {
+                return true;
+            }
+            final long limit = memoryLimitBytes();
+            while (true) {
+                long used = RESERVED_BYTES.get();
+                long target = used + additional;
+                if (target > limit && used != bytes) {
+                    return false;
+                }
+                if (RESERVED_BYTES.compareAndSet(used, target)) {
+                    bytes += additional;
+                    return true;
+                }
+            }
+        }
+
         void release() {
-            if (released.compareAndSet(false, true)) {
-                RESERVED_BYTES.addAndGet(-bytes);
+            long toRelease = markReleased();
+            if (toRelease >= 0) {
+                RESERVED_BYTES.addAndGet(-toRelease);
                 schedulePending();
             }
         }
 
         private void releaseInternal() {
-            if (released.compareAndSet(false, true)) {
-                RESERVED_BYTES.addAndGet(-bytes);
+            long toRelease = markReleased();
+            if (toRelease >= 0) {
+                RESERVED_BYTES.addAndGet(-toRelease);
             }
+        }
+
+        private synchronized long markReleased() {
+            if (released) {
+                return -1;
+            }
+            released = true;
+            return bytes;
         }
     }
 
