@@ -1,5 +1,6 @@
 package org.teacon.slides.cache;
 
+import org.apache.http.HttpEntity;
 import org.apache.http.HttpHeaders;
 import org.apache.http.HttpHost;
 import org.apache.http.client.ClientProtocolException;
@@ -9,6 +10,7 @@ import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.cache.CacheConfig;
+import org.apache.http.impl.client.cache.CachingHttpClientBuilder;
 import org.apache.http.impl.client.cache.CachingHttpClients;
 import org.teacon.slides.Slideshow;
 import org.teacon.slides.config.Config;
@@ -95,7 +97,7 @@ public final class ImageCache {
     private final CompletableFuture<Backend> backendFuture;
 
     public static ImageCache getInstance() {
-        var result = sInstance;
+        ImageCache result = sInstance;
         if (result == null) {
             synchronized (ImageCache.class) {
                 result = sInstance;
@@ -108,7 +110,7 @@ public final class ImageCache {
     }
 
     public static void shutdown() {
-        var instance = sInstance;
+        ImageCache instance = sInstance;
         if (instance != null) {
             sInstance = null;
             instance.close();
@@ -117,7 +119,7 @@ public final class ImageCache {
 
     private ImageCache(Path dir) {
         this.ioExecutor = Executors.newFixedThreadPool(IO_THREADS, runnable -> {
-            var thread = new Thread(runnable, "SlideShow-IO-" + THREAD_INDEX.incrementAndGet());
+            Thread thread = new Thread(runnable, "SlideShow-IO-" + THREAD_INDEX.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         });
@@ -137,15 +139,15 @@ public final class ImageCache {
         HttpHost desiredProxy = Config.getPROXY();
         synchronized (backend.lock) {
             if (backend.client == null || !Objects.equals(backend.proxy, desiredProxy)) {
-                var builder = CachingHttpClients.custom()
+                CachingHttpClientBuilder builder = CachingHttpClients.custom()
                         .setCacheConfig(CONFIG)
                         .setHttpCacheStorage(backend.storage)
                         .setResourceFactory(new CacheResourceFactory(backend.dir));
                 if (desiredProxy != null) {
                     builder.setProxy(desiredProxy);
                 }
-                var newClient = builder.build();
-                var oldClient = backend.client;
+                CloseableHttpClient newClient = builder.build();
+                CloseableHttpClient oldClient = backend.client;
                 backend.client = newClient;
                 backend.proxy = desiredProxy;
                 if (oldClient != null) {
@@ -156,7 +158,7 @@ public final class ImageCache {
                     }
                 }
             }
-            var client = backend.client;
+            CloseableHttpClient client = backend.client;
             backend.activeClients.merge(client, 1, Integer::sum);
             return new ClientLease(backend, client);
         }
@@ -196,8 +198,8 @@ public final class ImageCache {
     }
 
     private byte[] fetch(Backend backend, URI location) {
-        var context = HttpCacheContext.create();
-        try (var clientLease = clientFor(backend);
+        HttpCacheContext context = HttpCacheContext.create();
+        try (ClientLease clientLease = clientFor(backend);
              CloseableHttpResponse response = createResponse(clientLease.client(), location, context)) {
             return WebpToPng.webpToPng(readEntityBytes(response, location));
         } catch (ClientProtocolException e) {
@@ -205,7 +207,7 @@ public final class ImageCache {
             throw new CompletionException(e);
         } catch (IOException e) {
             Slideshow.LOGGER.warn("Failed to read image resource {}.", location, e);
-            var status = context.getCacheResponseStatus();
+            CacheResponseStatus status = context.getCacheResponseStatus();
             if (status == CacheResponseStatus.CACHE_HIT || status == CacheResponseStatus.VALIDATED) {
                 backend.storage.purgeMissingFiles();
             }
@@ -214,7 +216,7 @@ public final class ImageCache {
     }
 
     private static byte[] readEntityBytes(CloseableHttpResponse response, URI location) throws IOException {
-        var entity = response.getEntity();
+        HttpEntity entity = response.getEntity();
         if (entity == null) {
             throw new IOException("Empty response from " + location);
         }
@@ -223,11 +225,11 @@ public final class ImageCache {
             throw new IOException("Image response too large (" + length + " bytes) from " + location);
         }
         int initialCapacity = length > 0L && length <= MAX_PREALLOCATED_BYTES ? (int) length : READ_BUFFER_SIZE;
-        var content = entity.getContent();
+        InputStream content = entity.getContent();
         if (content == null) {
             throw new IOException("Empty response body from " + location);
         }
-        try (var out = new ByteArrayOutputStream(initialCapacity);
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream(initialCapacity);
              InputStream in = content) {
             byte[] buffer = new byte[READ_BUFFER_SIZE];
             long total = 0L;
@@ -246,7 +248,7 @@ public final class ImageCache {
 
     private CloseableHttpResponse createResponse(CloseableHttpClient client, URI location,
                                                  HttpCacheContext context) throws IOException {
-        var request = new HttpGet(location);
+        HttpGet request = new HttpGet(location);
         request.addHeader(HttpHeaders.REFERER, DEFAULT_REFERER);
         request.addHeader(HttpHeaders.USER_AGENT, DEFAULT_USER_AGENT);
         request.addHeader(HttpHeaders.ACCEPT, acceptHeader());
@@ -255,7 +257,7 @@ public final class ImageCache {
     }
 
     private static String acceptHeader() {
-        var value = sAcceptHeader;
+        String value = sAcceptHeader;
         if (value == null) {
             sAcceptHeader = value = String.join(", ", ImageIO.getReaderMIMETypes());
         }
@@ -288,7 +290,7 @@ public final class ImageCache {
                 closeClient(backend.client, true);
                 backend.client = null;
             }
-            for (var retired : backend.retiredClients) {
+            for (CloseableHttpClient retired : backend.retiredClients) {
                 closeClient(retired, false);
             }
             backend.retiredClients.clear();
