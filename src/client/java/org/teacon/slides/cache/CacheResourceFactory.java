@@ -7,15 +7,19 @@ import org.teacon.slides.Slideshow;
 
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.spi.ImageReaderSpi;
 import javax.imageio.stream.ImageInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.Locale;
 
 final class CacheResourceFactory implements ResourceFactory {
@@ -56,10 +60,10 @@ final class CacheResourceFactory implements ResourceFactory {
     }
 
     private static BodyInfo writeBody(InputStream in, InputLimit limit, Path temp) throws IOException {
-        var digest = sha1();
+        MessageDigest digest = sha1();
         long length = 0L;
         boolean limitReached = false;
-        try (var out = Files.newOutputStream(temp)) {
+        try (OutputStream out = Files.newOutputStream(temp)) {
             byte[] buffer = new byte[BUFFER_SIZE];
             int read;
             while ((read = in.read(buffer)) != -1) {
@@ -89,7 +93,7 @@ final class CacheResourceFactory implements ResourceFactory {
     @Nullable
     private Path tryConvertWebp(Path file) throws IOException {
         byte[] header;
-        try (var in = Files.newInputStream(file)) {
+        try (InputStream in = Files.newInputStream(file)) {
             header = in.readNBytes(WEBP_HEADER_SIZE);
         }
         if (WebpToPng.isWebP(header)) {
@@ -103,7 +107,7 @@ final class CacheResourceFactory implements ResourceFactory {
     }
 
     private static Path storePng(Path parentPath, byte[] bytes) throws IOException {
-        var digest = sha1();
+        MessageDigest digest = sha1();
         digest.update(bytes);
         String hash = HexFormat.of().formatHex(digest.digest());
         Path target = parentPath.resolve(hash + ".png");
@@ -151,13 +155,13 @@ final class CacheResourceFactory implements ResourceFactory {
             if (imageStream == null) {
                 return null;
             }
-            var readers = ImageIO.getImageReaders(imageStream);
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(imageStream);
             if (!readers.hasNext()) {
                 return null;
             }
-            var reader = readers.next();
+            ImageReader reader = readers.next();
             try {
-                var provider = reader.getOriginatingProvider();
+                ImageReaderSpi provider = reader.getOriginatingProvider();
                 String[] suffixes = provider == null ? null : provider.getFileSuffixes();
                 return suffixes != null && suffixes.length > 0 ? suffixes[0].toLowerCase(Locale.ENGLISH) : null;
             } finally {
