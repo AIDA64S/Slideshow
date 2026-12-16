@@ -2,19 +2,20 @@ package org.teacon.slides.cache;
 
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Streams;
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
+import com.google.gson.*;
 import org.apache.http.Header;
+import org.apache.http.StatusLine;
 import org.apache.http.client.cache.HttpCacheEntry;
 import org.apache.http.client.cache.HttpCacheStorage;
 import org.apache.http.client.cache.HttpCacheUpdateCallback;
+import org.apache.http.client.cache.Resource;
 import org.apache.http.client.utils.DateUtils;
 import org.apache.http.message.BasicLineParser;
 import org.teacon.slides.Slideshow;
 
 import javax.annotation.Nullable;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -24,6 +25,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 final class CacheStorage implements HttpCacheStorage {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
@@ -73,22 +75,22 @@ final class CacheStorage implements HttpCacheStorage {
     }
 
     private JsonObject toJson(Map<String, Entry> snapshot) {
-        var root = new JsonObject();
-        for (var mapEntry : snapshot.entrySet()) {
-            var stored = mapEntry.getValue();
-            var cacheEntry = stored.cacheEntry;
-            var child = new JsonObject();
+        JsonObject root = new JsonObject();
+        for (Map.Entry<String, Entry> mapEntry : snapshot.entrySet()) {
+            Entry stored = mapEntry.getValue();
+            HttpCacheEntry cacheEntry = stored.cacheEntry;
+            JsonObject child = new JsonObject();
             child.addProperty("request_date", DateUtils.formatDate(cacheEntry.getRequestDate()));
             child.addProperty("response_date", DateUtils.formatDate(cacheEntry.getResponseDate()));
             child.addProperty("status_line", cacheEntry.getStatusLine().toString());
-            var headers = new JsonArray();
-            for (var header : cacheEntry.getAllHeaders()) {
+            JsonArray headers = new JsonArray();
+            for (Header header : cacheEntry.getAllHeaders()) {
                 headers.add(header.toString());
             }
             child.add("headers", headers);
             child.addProperty("resource", storedResourceName(stored.path));
-            var variantMap = new JsonObject();
-            for (var variantEntry : cacheEntry.getVariantMap().entrySet()) {
+            JsonObject variantMap = new JsonObject();
+            for (Map.Entry<String, String> variantEntry : cacheEntry.getVariantMap().entrySet()) {
                 variantMap.addProperty(variantEntry.getKey(), variantEntry.getValue());
             }
             child.add("variant_map", variantMap);
@@ -124,7 +126,7 @@ final class CacheStorage implements HttpCacheStorage {
 
     private boolean load() {
         JsonObject root;
-        try (var reader = Files.newBufferedReader(this.keyFilePath, StandardCharsets.UTF_8)) {
+        try (BufferedReader reader = Files.newBufferedReader(this.keyFilePath, StandardCharsets.UTF_8)) {
             root = GSON.fromJson(reader, JsonObject.class);
         } catch (Exception e) {
             Slideshow.LOGGER.error("Failed to load cache storage. ", e);
@@ -133,7 +135,7 @@ final class CacheStorage implements HttpCacheStorage {
         if (root == null) {
             return false;
         }
-        for (var mapEntry : root.entrySet()) {
+        for (Map.Entry<String, JsonElement> mapEntry : root.entrySet()) {
             try {
                 Entry loaded = this.loadEntry(mapEntry.getValue().getAsJsonObject());
                 if (loaded != null) {
@@ -149,36 +151,36 @@ final class CacheStorage implements HttpCacheStorage {
 
     @Nullable
     private Entry loadEntry(JsonObject child) throws IOException {
-        var resourceName = child.get("resource").getAsString();
+        String resourceName = child.get("resource").getAsString();
         if (resourceName.isEmpty()) {
             return null;
         }
-        var filePath = resolveStoredPath(Paths.get(resourceName));
+        Path filePath = resolveStoredPath(Paths.get(resourceName));
         if (!Files.isRegularFile(filePath)) {
             return null;
         }
-        var requestDate = DateUtils.parseDate(child.get("request_date").getAsString());
-        var responseDate = DateUtils.parseDate(child.get("response_date").getAsString());
-        var statusLine = BasicLineParser.parseStatusLine(child.get("status_line").getAsString(), null);
-        var headers = loadHeaders(child);
-        var variantMap = loadVariantMap(child);
+        Date requestDate = DateUtils.parseDate(child.get("request_date").getAsString());
+        Date responseDate = DateUtils.parseDate(child.get("response_date").getAsString());
+        StatusLine statusLine = BasicLineParser.parseStatusLine(child.get("status_line").getAsString(), null);
+        Header[] headers = loadHeaders(child);
+        Map<String, String> variantMap = loadVariantMap(child);
         long length = Files.size(filePath);
-        var resource = FileCacheResource.shared(filePath, length);
-        var cacheEntry = new HttpCacheEntry(requestDate, responseDate, statusLine, headers, resource, variantMap);
+        Resource resource = FileCacheResource.shared(filePath, length);
+        HttpCacheEntry cacheEntry = new HttpCacheEntry(requestDate, responseDate, statusLine, headers, resource, variantMap);
         return new Entry(filePath, cacheEntry);
     }
 
     private static Map<String, String> loadVariantMap(JsonObject child) {
-        var builder = ImmutableMap.<String, String>builder();
-        var map = child.has("variant_map") ? child.get("variant_map").getAsJsonObject() : new JsonObject();
-        for (var entry : map.entrySet()) {
+        ImmutableMap.Builder<String, String> builder = ImmutableMap.builder();
+        JsonObject map = child.has("variant_map") ? child.get("variant_map").getAsJsonObject() : new JsonObject();
+        for (Map.Entry<String, JsonElement> entry : map.entrySet()) {
             builder.put(entry.getKey(), entry.getValue().getAsString());
         }
         return builder.build();
     }
 
     private static Header[] loadHeaders(JsonObject child) {
-        var list = child.has("headers") ? child.get("headers").getAsJsonArray() : new JsonArray();
+        JsonArray list = child.has("headers") ? child.get("headers").getAsJsonArray() : new JsonArray();
         return Streams.stream(list).map(e -> BasicLineParser.parseHeader(e.getAsString(), null)).toArray(Header[]::new);
     }
 
@@ -199,7 +201,7 @@ final class CacheStorage implements HttpCacheStorage {
 
     private void save() {
         synchronized (this.saveLock) {
-            var snapshot = this.snapshot();
+            Snapshot snapshot = this.snapshot();
             this.writeSnapshot(snapshot);
             this.processPendingDeletions(false);
             boolean changedAgain;
@@ -224,7 +226,7 @@ final class CacheStorage implements HttpCacheStorage {
         Path temp = null;
         try {
             temp = Files.createTempFile(this.parentPath, "storage-keys-", CacheResourceFactory.TEMP_SUFFIX);
-            try (var writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+            try (BufferedWriter writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
                 GSON.toJson(root, writer);
             }
             this.replaceKeyFile(temp);
@@ -257,7 +259,7 @@ final class CacheStorage implements HttpCacheStorage {
 
     private void scheduleSave() {
         if (this.saveScheduled.compareAndSet(false, true)) {
-            var delayed = CompletableFuture.delayedExecutor(SAVE_DELAY_SECONDS, TimeUnit.SECONDS,
+            Executor delayed = CompletableFuture.delayedExecutor(SAVE_DELAY_SECONDS, TimeUnit.SECONDS,
                     command -> {
                         try {
                             this.saveExecutor.execute(command);
@@ -280,7 +282,7 @@ final class CacheStorage implements HttpCacheStorage {
         synchronized (this.entries) {
             referenced = new HashSet<>(this.fileReferences.keySet());
         }
-        try (var files = Files.list(this.parentPath)) {
+        try (Stream<Path> files = Files.list(this.parentPath)) {
             files.forEach(path -> {
                 if (!Files.isDirectory(path)
                         && !path.equals(this.keyFilePath)
@@ -295,13 +297,13 @@ final class CacheStorage implements HttpCacheStorage {
 
     @Nullable
     private static Path pathOf(@Nullable HttpCacheEntry entry) {
-        var resource = entry == null ? null : entry.getResource();
+        Resource resource = entry == null ? null : entry.getResource();
         return resource instanceof FileCacheResource fileResource
                 ? fileResource.path().toAbsolutePath().normalize() : null;
     }
 
     private static long resourceBytes(HttpCacheEntry entry) {
-        var resource = entry.getResource();
+        Resource resource = entry.getResource();
         return resource != null ? resource.length() : 0L;
     }
 
@@ -310,7 +312,7 @@ final class CacheStorage implements HttpCacheStorage {
             return;
         }
         this.pendingDeletions.remove(path);
-        var reference = this.fileReferences.get(path);
+        FileReference reference = this.fileReferences.get(path);
         if (reference == null) {
             reference = new FileReference(bytes);
             this.fileReferences.put(path, reference);
@@ -324,7 +326,7 @@ final class CacheStorage implements HttpCacheStorage {
         if (path == null) {
             return null;
         }
-        var reference = this.fileReferences.get(path);
+        FileReference reference = this.fileReferences.get(path);
         if (reference == null || --reference.count > 0) {
             return null;
         }
@@ -342,9 +344,9 @@ final class CacheStorage implements HttpCacheStorage {
     private void processPendingDeletions(boolean force) {
         synchronized (this.entries) {
             long now = System.nanoTime();
-            var iterator = this.pendingDeletions.entrySet().iterator();
+            Iterator<Map.Entry<Path, Long>> iterator = this.pendingDeletions.entrySet().iterator();
             while (iterator.hasNext()) {
-                var pending = iterator.next();
+                Map.Entry<Path, Long> pending = iterator.next();
                 if (force || now - pending.getValue() >= PENDING_DELETE_GRACE_NANOS) {
                     iterator.remove();
                     deleteFile(pending.getKey());
@@ -362,9 +364,9 @@ final class CacheStorage implements HttpCacheStorage {
             if (this.totalBytes <= this.maxTotalBytes) {
                 return;
             }
-            var iterator = this.entries.entrySet().iterator();
+            Iterator<Map.Entry<String, Entry>> iterator = this.entries.entrySet().iterator();
             while (iterator.hasNext() && this.totalBytes > this.maxTotalBytes) {
-                var candidate = iterator.next();
+                Map.Entry<String, Entry> candidate = iterator.next();
                 if (candidate.getKey().equals(protectedUrl)) {
                     continue;
                 }
@@ -381,9 +383,9 @@ final class CacheStorage implements HttpCacheStorage {
     void purgeMissingFiles() {
         boolean changed = false;
         synchronized (this.entries) {
-            var iterator = this.entries.entrySet().iterator();
+            Iterator<Map.Entry<String, Entry>> iterator = this.entries.entrySet().iterator();
             while (iterator.hasNext()) {
-                var entry = iterator.next().getValue();
+                Entry entry = iterator.next().getValue();
                 if (entry.path != null && !Files.isRegularFile(entry.path)) {
                     iterator.remove();
                     this.queueDeletion(this.releaseReference(entry.path));
@@ -411,7 +413,7 @@ final class CacheStorage implements HttpCacheStorage {
     @Override
     public HttpCacheEntry getEntry(String url) {
         synchronized (this.entries) {
-            var entry = this.entries.get(url);
+            Entry entry = this.entries.get(url);
             return entry == null ? null : entry.cacheEntry;
         }
     }
