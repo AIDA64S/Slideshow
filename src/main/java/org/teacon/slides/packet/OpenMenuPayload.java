@@ -6,8 +6,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 
 public record OpenMenuPayload(BlockPos blockPos) {
-    public static final StreamCodec<RegistryFriendlyByteBuf, OpenMenuPayload> OPEN_MENU =
-            StreamCodec.of((buf, data) -> data.writeToBuf(buf), OpenMenuPayload::new);
+    public static final StreamCodec<RegistryFriendlyByteBuf, OpenMenuPayload> OPEN_MENU = StreamCodec.of((buf, data) -> data.writeToBuf(buf), OpenMenuPayload::new);
 
     public OpenMenuPayload(FriendlyByteBuf buf) {
         this(buf.readBlockPos());
