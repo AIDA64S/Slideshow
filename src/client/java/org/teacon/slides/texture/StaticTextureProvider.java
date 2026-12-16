@@ -1,7 +1,6 @@
 package org.teacon.slides.texture;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.platform.Transparency;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.GpuDevice;
@@ -19,7 +18,6 @@ import org.teacon.slides.Slideshow;
 import org.teacon.slides.config.Config;
 
 import javax.annotation.Nonnull;
-import java.io.IOException;
 import java.util.concurrent.CompletionException;
 
 public final class StaticTextureProvider implements TextureProvider {
@@ -32,65 +30,6 @@ public final class StaticTextureProvider implements TextureProvider {
     private final RenderType mLowAlphaRenderType;
     private final RenderType mOpaqueRenderType;
     private boolean mClosed;
-
-    public StaticTextureProvider(@Nonnull byte[] data) {
-        Identifier identifier = SlideTextures.nextIdentifier();
-        NativeImage image = null;
-        UploadedTexture uploaded;
-        try {
-            ImageHeaderParser.Dimensions dimensions = ImageHeaderParser.read(data);
-            if (dimensions != null && (dimensions.width() > MAX_TEXTURE_SIZE || dimensions.height() > MAX_TEXTURE_SIZE)) {
-                throw new IOException("Image is too big: " + dimensions.width() + "x" + dimensions.height());
-            }
-            image = NativeImageReader.read(data);
-            int sourceWidth = image.getWidth();
-            int sourceHeight = image.getHeight();
-            if (sourceWidth > MAX_TEXTURE_SIZE || sourceHeight > MAX_TEXTURE_SIZE) {
-                throw new IOException("Image is too big: " + sourceWidth + "x" + sourceHeight);
-            }
-            image = downscaleIfNeeded(image, Config.getMaxTextureSize());
-            int width = image.getWidth();
-            int height = image.getHeight();
-            Transparency transparency = image.computeTransparency();
-            if (Config.isGpuMipmapGenerationEnabled()) {
-                uploaded = uploadBase(identifier, width, height, image, transparency.isOpaque());
-            } else {
-                int maxLevel = clampMipLevel(width, height);
-                NativeImage[] mipmaps = MipmapGenerator.generateMipLevels(identifier, new NativeImage[]{image}, maxLevel,
-                        MipmapStrategy.AUTO, 0.0F, transparency);
-                try {
-                    uploaded = uploadMipmaps(identifier, width, height, mipmaps, transparency.isOpaque());
-                } finally {
-                    for (int level = 1; level < mipmaps.length; ++level) {
-                        try {
-                            mipmaps[level].close();
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                }
-            }
-        } catch (Throwable t) {
-            if (t instanceof CompletionException completionException) {
-                throw completionException;
-            }
-            Slideshow.LOGGER.warn("Failed to generate texture", t);
-            throw new CompletionException(t);
-        } finally {
-            if (image != null) {
-                try {
-                    image.close();
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        this.mIdentifier = identifier;
-        this.mWidth = uploaded.width();
-        this.mHeight = uploaded.height();
-        this.mResources = uploaded.resources();
-        this.mRenderType = uploaded.renderType();
-        this.mLowAlphaRenderType = SlideRenderTypes.lowAlpha(identifier);
-        this.mOpaqueRenderType = uploaded.opaqueRenderType();
-    }
 
     private StaticTextureProvider(Identifier identifier, UploadedTexture uploaded) {
         this.mIdentifier = identifier;
