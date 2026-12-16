@@ -31,11 +31,9 @@ public final class Slideshow implements ModInitializer {
     public static final ResourceKey<Item> PROJECTOR_ITEM_KEY = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(ID, "projector"));
     public static final ProjectorBlock PROJECTOR = new ProjectorBlock(PROJECTOR_BLOCK_KEY);
     public static final BlockEntityType<ProjectorBlockEntity> PROJECTOR_BLOCK_ENTITY = ProjectorBlockEntity.create();
-    public static final BlockItem PROJECTOR_BLOCK_ITEM = new BlockItem(PROJECTOR,
-            new Item.Properties().setId(PROJECTOR_ITEM_KEY).useBlockDescriptionPrefix());
+    public static final BlockItem PROJECTOR_BLOCK_ITEM = new BlockItem(PROJECTOR, new Item.Properties().setId(PROJECTOR_ITEM_KEY).useBlockDescriptionPrefix());
 
-    public static final ExtendedMenuType<ProjectorContainerMenu, OpenMenuPayload> PROJECTOR_MENU =
-            new ExtendedMenuType<>((syncId, _, data) -> new ProjectorContainerMenu(syncId, data), OpenMenuPayload.OPEN_MENU);
+    public static final ExtendedMenuType<ProjectorContainerMenu, OpenMenuPayload> PROJECTOR_MENU = new ExtendedMenuType<>((syncId, _, data) -> new ProjectorContainerMenu(syncId, data), OpenMenuPayload.OPEN_MENU);
 
     public static Identifier id(String path) {
         return Identifier.fromNamespaceAndPath(ID, path);
@@ -49,14 +47,12 @@ public final class Slideshow implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, projectorId, PROJECTOR_BLOCK_ENTITY);
         Registry.register(BuiltInRegistries.MENU, projectorId, PROJECTOR_MENU);
 
-        ResourceKey<CreativeModeTab> toolsAndUtilities = ResourceKey.create(Registries.CREATIVE_MODE_TAB,
-                Identifier.withDefaultNamespace("tools_and_utilities"));
+        ResourceKey<CreativeModeTab> toolsAndUtilities = ResourceKey.create(Registries.CREATIVE_MODE_TAB, Identifier.withDefaultNamespace("tools_and_utilities"));
         CreativeModeTabEvents.modifyOutputEvent(toolsAndUtilities).register(output -> output.accept(PROJECTOR_BLOCK_ITEM));
 
         PayloadTypeRegistry.serverboundPlay().register(UpdatePayload.UPDATE_CHANNEL, UpdatePayload.UPDATE);
 
-        ServerPlayNetworking.registerGlobalReceiver(UpdatePayload.UPDATE_CHANNEL, (payload, context) ->
-                payload.handle(context.player()));
+        ServerPlayNetworking.registerGlobalReceiver(UpdatePayload.UPDATE_CHANNEL, (payload, context) -> payload.handle(context.player()));
 
         LOGGER.info("Slideshow initialized");
     }
