@@ -19,46 +19,54 @@ public final class ImageSlide implements Slide {
 
     @Override
     public void submit(PoseStack poseStack, SubmitNodeCollector collector, float width, float height, int color,
-                       boolean front, boolean back, long tick, float partialTick) {
+                       boolean front, boolean back, boolean mirrored, long tick, float partialTick) {
         final int red = (color >> 16) & 255;
         final int green = (color >> 8) & 255;
         final int blue = color & 255;
         final int alpha = color >>> 24;
+        final boolean doubleSided = front && back;
+        // Keep the single-sided appearance unchanged. For double-sided rendering, the
+        // flipped rotation state reads correctly on both faces; toggling the flip must
+        // therefore mirror both faces together.
+        final float frontU0 = doubleSided && !mirrored ? 1F : 0F;
+        final float frontU1 = 1F - frontU0;
+        final float backU0 = doubleSided && mirrored ? 1F : 0F;
+        final float backU1 = 1F - backU0;
         final RenderType renderType = mTexture.updateAndGet(tick, partialTick, alpha);
         collector.submitCustomGeometry(poseStack, renderType, (pose, consumer) -> {
             if (front) {
                 consumer.addVertex(pose, 0, FRONT_OFFSET, 1)
-                        .setColor(red, green, blue, alpha).setUv(0, 1)
+                        .setColor(red, green, blue, alpha).setUv(frontU0, 1)
                         .setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT)
                         .setNormal(pose, 0, 1, 0);
                 consumer.addVertex(pose, 1, FRONT_OFFSET, 1)
-                        .setColor(red, green, blue, alpha).setUv(1, 1)
+                        .setColor(red, green, blue, alpha).setUv(frontU1, 1)
                         .setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT)
                         .setNormal(pose, 0, 1, 0);
                 consumer.addVertex(pose, 1, FRONT_OFFSET, 0)
-                        .setColor(red, green, blue, alpha).setUv(1, 0)
+                        .setColor(red, green, blue, alpha).setUv(frontU1, 0)
                         .setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT)
                         .setNormal(pose, 0, 1, 0);
                 consumer.addVertex(pose, 0, FRONT_OFFSET, 0)
-                        .setColor(red, green, blue, alpha).setUv(0, 0)
+                        .setColor(red, green, blue, alpha).setUv(frontU0, 0)
                         .setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT)
                         .setNormal(pose, 0, 1, 0);
             }
             if (back) {
                 consumer.addVertex(pose, 0, BACK_OFFSET, 0)
-                        .setColor(red, green, blue, alpha).setUv(0, 0)
+                        .setColor(red, green, blue, alpha).setUv(backU0, 0)
                         .setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT)
                         .setNormal(pose, 0, -1, 0);
                 consumer.addVertex(pose, 1, BACK_OFFSET, 0)
-                        .setColor(red, green, blue, alpha).setUv(1, 0)
+                        .setColor(red, green, blue, alpha).setUv(backU1, 0)
                         .setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT)
                         .setNormal(pose, 0, -1, 0);
                 consumer.addVertex(pose, 1, BACK_OFFSET, 1)
-                        .setColor(red, green, blue, alpha).setUv(1, 1)
+                        .setColor(red, green, blue, alpha).setUv(backU1, 1)
                         .setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT)
                         .setNormal(pose, 0, -1, 0);
                 consumer.addVertex(pose, 0, BACK_OFFSET, 1)
-                        .setColor(red, green, blue, alpha).setUv(0, 1)
+                        .setColor(red, green, blue, alpha).setUv(backU0, 1)
                         .setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT)
                         .setNormal(pose, 0, -1, 0);
             }
@@ -66,18 +74,8 @@ public final class ImageSlide implements Slide {
     }
 
     @Override
-    public int getWidth() {
-        return mTexture.getWidth();
-    }
-
-    @Override
-    public int getHeight() {
-        return mTexture.getHeight();
-    }
-
-    @Override
     public float getImageAspectRatio() {
-        return (float) getWidth() / getHeight();
+        return (float) mTexture.getWidth() / mTexture.getHeight();
     }
 
     @Override

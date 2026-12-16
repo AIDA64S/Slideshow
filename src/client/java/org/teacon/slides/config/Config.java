@@ -14,6 +14,8 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class Config {
     private static volatile boolean proxySwitch = false;
@@ -23,7 +25,6 @@ public final class Config {
     private static volatile int asyncDecodeThreads = 2;
     private static volatile int asyncDecodeMemoryMB = 128;
     private static volatile int maxTextureSize = 4096;
-    private static volatile boolean gpuMipmapGeneration = false;
     private static volatile HttpHost PROXY;
 
     private static final String PROXY_SWITCH = "proxySwitch";
@@ -33,7 +34,6 @@ public final class Config {
     private static final String ASYNC_DECODE_THREADS = "asyncDecodeThreads";
     private static final String ASYNC_DECODE_MEMORY_MB = "asyncDecodeMemoryMB";
     private static final String MAX_TEXTURE_SIZE = "maxTextureSize";
-    private static final String GPU_MIPMAP_GENERATION = "gpuMipmapGeneration";
 
     public static final int MAX_HOST_LENGTH = 256;
     public static final int MIN_PORT = 1024;
@@ -48,6 +48,11 @@ public final class Config {
 
     private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path CONFIG_PATH = Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("slideshow.json");
+    private static final ExecutorService CONFIG_IO_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "SlideShow-Config-IO");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public static boolean isProxySwitch() {
         return proxySwitch;
@@ -81,10 +86,6 @@ public final class Config {
         return maxTextureSize;
     }
 
-    public static boolean isGpuMipmapGenerationEnabled() {
-        return gpuMipmapGeneration;
-    }
-
     public static void setProxySwitch(boolean proxySwitch) {
         Config.proxySwitch = proxySwitch;
     }
@@ -113,10 +114,6 @@ public final class Config {
         Config.maxTextureSize = maxTextureSize;
     }
 
-    public static void setGpuMipmapGenerationEnabled(boolean gpuMipmapGeneration) {
-        Config.gpuMipmapGeneration = gpuMipmapGeneration;
-    }
-
     public static void refreshProperties() {
         Slideshow.LOGGER.info("Refreshed Slideshow mod config");
         JsonObject jsonConfig = null;
@@ -135,9 +132,6 @@ public final class Config {
         }
         updateProxy();
         Slideshow.LOGGER.info("Multithreaded decoding loaded: threads={}, memory={}MB, maxTextureSize={}", asyncDecodeThreads, asyncDecodeMemoryMB, maxTextureSize);
-        if (gpuMipmapGeneration) {
-            Slideshow.LOGGER.info("Experimental GPU mipmap generation enabled");
-        }
     }
 
     private static void applyConfig(JsonObject jsonConfig) {
@@ -187,10 +181,6 @@ public final class Config {
             }
         } catch (Exception ignored) {
         }
-        try {
-            gpuMipmapGeneration = jsonConfig.get(GPU_MIPMAP_GENERATION).getAsBoolean();
-        } catch (Exception ignored) {
-        }
     }
 
     private static void updateProxy() {
@@ -218,8 +208,21 @@ public final class Config {
         jsonConfig.addProperty(ASYNC_DECODE_THREADS, asyncDecodeThreads);
         jsonConfig.addProperty(ASYNC_DECODE_MEMORY_MB, asyncDecodeMemoryMB);
         jsonConfig.addProperty(MAX_TEXTURE_SIZE, maxTextureSize);
-        jsonConfig.addProperty(GPU_MIPMAP_GENERATION, gpuMipmapGeneration);
         return jsonConfig;
+    }
+
+    /**
+     * Saves (optionally) and reloads the config on the background config IO thread, then invokes
+     * {@code onComplete} on the same thread after the new values have been applied.
+     */
+    public static void commitAsync(boolean save, Runnable onComplete) {
+        CONFIG_IO_EXECUTOR.execute(() -> {
+            if (save) {
+                saveToFile();
+            }
+            refreshProperties();
+            onComplete.run();
+        });
     }
 
     public static void saveToFile() {

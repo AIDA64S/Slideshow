@@ -6,18 +6,10 @@ import org.teacon.slides.texture.TextureProvider;
 
 public interface Slide extends AutoCloseable {
     void submit(PoseStack poseStack, SubmitNodeCollector collector, float width, float height, int color,
-                boolean front, boolean back, long tick, float partialTick);
+                boolean front, boolean back, boolean mirrored, long tick, float partialTick);
 
     @Override
     void close();
-
-    default int getWidth() {
-        return 1;
-    }
-
-    default int getHeight() {
-        return 1;
-    }
 
     default float getImageAspectRatio() {
         return Float.NaN;

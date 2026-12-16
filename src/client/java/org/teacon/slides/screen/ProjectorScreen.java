@@ -552,7 +552,7 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
 
     private static Vector3f relativeToAbsolute(Vector3f relatedOffset, Vector2f size, ProjectorBlock.InternalRotation rotation) {
         Vector4f center = new Vector4f(0.5F * size.x, 0.0F, 0.5F * size.y, 1.0F);
-        center.mul(new Matrix4f().translate(relatedOffset.x(), -relatedOffset.z(), relatedOffset.y()));
+        center.mul(new Matrix4f().translate(relatedOffset.x(), -relatedOffset.z(), -relatedOffset.y()));
         center.mul(new Matrix4f().translate(-0.5F, 0.0F, 0.5F - size.y()));
         rotation.transform(center);
         return new Vector3f(center.x() / center.w(), center.y() / center.w(), center.z() / center.w());
@@ -563,7 +563,7 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         rotation.invert().transform(center);
         center.mul(new Matrix4f().translate(0.5F, 0.0F, -0.5F + size.y()));
         center.mul(new Matrix4f().translate(-0.5F * size.x, 0.0F, -0.5F * size.y));
-        return new Vector3f(center.x() / center.w(), center.z() / center.w(), -center.y() / center.w());
+        return new Vector3f(center.x() / center.w(), -center.z() / center.w(), -center.y() / center.w());
     }
 
     private record TooltipArea(Component text, int minX, int minY, int maxX, int maxY) {

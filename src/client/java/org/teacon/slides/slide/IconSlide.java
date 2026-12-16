@@ -4,11 +4,11 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import org.teacon.slides.Slideshow;
-import org.teacon.slides.texture.SlideRenderTypes;
 
 public enum IconSlide implements Slide {
     DEFAULT_FAILED("textures/gui/slide_icon_failed.png"),
@@ -16,25 +16,21 @@ public enum IconSlide implements Slide {
 
     private static final int FULL_BRIGHT = 0xF000F0;
     private static final Identifier BACKGROUND_TEXTURE = Identifier.fromNamespaceAndPath(Slideshow.ID, "textures/gui/slide_default.png");
-    private static final RenderType BACKGROUND_RENDER_TYPE = SlideRenderTypes.translucent(BACKGROUND_TEXTURE);
-    private static final RenderType BACKGROUND_LOW_ALPHA_RENDER_TYPE = SlideRenderTypes.lowAlpha(BACKGROUND_TEXTURE);
+    private static final RenderType BACKGROUND_RENDER_TYPE = RenderTypes.entityTranslucentCull(BACKGROUND_TEXTURE);
 
     private final RenderType iconRenderType;
-    private final RenderType iconLowAlphaRenderType;
 
     IconSlide(String icon) {
         Identifier iconTexture = Identifier.fromNamespaceAndPath(Slideshow.ID, icon);
-        this.iconRenderType = SlideRenderTypes.translucent(iconTexture);
-        this.iconLowAlphaRenderType = SlideRenderTypes.lowAlpha(iconTexture);
+        this.iconRenderType = RenderTypes.entityTranslucentCull(iconTexture);
     }
 
     @Override
     public void submit(PoseStack poseStack, SubmitNodeCollector collector, float width, float height, int color,
-                       boolean front, boolean back, long tick, float partialTick) {
+                       boolean front, boolean back, boolean mirrored, long tick, float partialTick) {
         final int alpha = color >>> 24;
-        final boolean lowAlpha = SlideRenderTypes.isLowAlpha(alpha);
-        final RenderType iconType = lowAlpha ? this.iconLowAlphaRenderType : this.iconRenderType;
-        final RenderType backgroundType = lowAlpha ? BACKGROUND_LOW_ALPHA_RENDER_TYPE : BACKGROUND_RENDER_TYPE;
+        final RenderType iconType = this.iconRenderType;
+        final RenderType backgroundType = BACKGROUND_RENDER_TYPE;
         final float factor = getFactor(width, height);
         final int xSize = Math.round(width / factor);
         final int ySize = Math.round(height / factor);

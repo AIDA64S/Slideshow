@@ -12,19 +12,19 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.Iterator;
 
-final class WebpToPng {
+public final class WebpToPng {
     private static final int MIN_BUFFER_SIZE = 8192;
 
     private WebpToPng() {
     }
 
-    static boolean isWebP(byte[] webp) {
+    public static boolean isWebP(byte[] webp) {
         return webp.length >= 12
                 && webp[0] == 'R' && webp[1] == 'I' && webp[2] == 'F' && webp[3] == 'F'
                 && webp[8] == 'W' && webp[9] == 'E' && webp[10] == 'B' && webp[11] == 'P';
     }
 
-    static byte[] webpToPng(byte[] webp) {
+    public static byte[] webpToPng(byte[] webp) {
         return isWebP(webp) ? convertWebpToPng(webp) : webp;
     }
 

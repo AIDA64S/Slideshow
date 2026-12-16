@@ -37,9 +37,6 @@ public final class ConfigScreen extends Screen {
     private static final Component CONFIG_ASYNC_THREADS = Component.translatable("gui.slide_show.config.async_decode_threads");
     private static final Component CONFIG_ASYNC_MEMORY = Component.translatable("gui.slide_show.config.async_decode_memory");
     private static final Component CONFIG_MAX_TEXTURE_SIZE = Component.translatable("gui.slide_show.config.max_texture_size");
-    private static final Component GPU_MIPMAP = Component.translatable("gui.slide_show.config.gpu_mipmap");
-    private static final Component GPU_MIPMAP_ON = Component.translatable("gui.slide_show.config.gpu_mipmap_on");
-    private static final Component GPU_MIPMAP_OFF = Component.translatable("gui.slide_show.config.gpu_mipmap_off");
 
     private boolean proxySwitch;
     private String host;
@@ -48,7 +45,6 @@ public final class ConfigScreen extends Screen {
     private int asyncDecodeThreads;
     private int asyncDecodeMemoryMB;
     private int maxTextureSize;
-    private boolean gpuMipmapGeneration;
     private boolean isChanged;
 
     public ConfigScreen(Screen parent) {
@@ -61,7 +57,6 @@ public final class ConfigScreen extends Screen {
         this.asyncDecodeThreads = Config.getAsyncDecodeThreads();
         this.asyncDecodeMemoryMB = Config.getAsyncDecodeMemoryMB();
         this.maxTextureSize = Config.getMaxTextureSize();
-        this.gpuMipmapGeneration = Config.isGpuMipmapGenerationEnabled();
         this.isChanged = false;
     }
 
@@ -86,8 +81,6 @@ public final class ConfigScreen extends Screen {
                 value -> this.asyncDecodeMemoryMB = value));
         addRenderableWidget(createIntegerField(7, CONFIG_MAX_TEXTURE_SIZE, this.maxTextureSize, "4096", 4,
                 Config.MIN_MAX_TEXTURE_SIZE, Config.MAX_MAX_TEXTURE_SIZE, value -> this.maxTextureSize = value));
-        addRenderableWidget(createToggleButton(8, () -> this.gpuMipmapGeneration,
-                value -> this.gpuMipmapGeneration = value, GPU_MIPMAP_ON, GPU_MIPMAP_OFF));
     }
 
     private Button createToggleButton(int row, BooleanSupplier getter, Consumer<Boolean> setter,
@@ -151,7 +144,6 @@ public final class ConfigScreen extends Screen {
         gui.text(this.font, CONFIG_ASYNC_THREADS, SQUARE_SIZE, rowY(5) + TEXT_PADDING, ARGB_WHITE, true);
         gui.text(this.font, CONFIG_ASYNC_MEMORY, SQUARE_SIZE, rowY(6) + TEXT_PADDING, ARGB_WHITE, true);
         gui.text(this.font, CONFIG_MAX_TEXTURE_SIZE, SQUARE_SIZE, rowY(7) + TEXT_PADDING, ARGB_WHITE, true);
-        gui.text(this.font, GPU_MIPMAP, SQUARE_SIZE, rowY(8) + TEXT_PADDING, ARGB_WHITE, true);
         super.extractRenderState(gui);
     }
 
@@ -166,10 +158,7 @@ public final class ConfigScreen extends Screen {
             Config.setAsyncDecodeThreads(this.asyncDecodeThreads);
             Config.setAsyncDecodeMemoryMB(this.asyncDecodeMemoryMB);
             Config.setMaxTextureSize(this.maxTextureSize);
-            Config.setGpuMipmapGenerationEnabled(this.gpuMipmapGeneration);
-            Config.saveToFile();
         }
-        Config.refreshProperties();
-        SlideDecodeService.onConfigChanged();
+        Config.commitAsync(this.isChanged, SlideDecodeService::onConfigChanged);
     }
 }

@@ -14,6 +14,7 @@ import net.minecraft.client.renderer.texture.MipmapStrategy;
 import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import org.teacon.slides.Slideshow;
+import org.teacon.slides.cache.WebpToPng;
 import org.teacon.slides.config.Config;
 
 import javax.annotation.Nullable;
@@ -36,6 +37,11 @@ public final class SlideDecodeService {
     private static final AtomicInteger THREAD_INDEX = new AtomicInteger();
     private static final Object EXECUTOR_LOCK = new Object();
     private static volatile ThreadPoolExecutor sExecutor;
+    private static final ExecutorService CLEANUP_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "SlideShow-Cleanup");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private static final Object SCHEDULER_LOCK = new Object();
     private static final ArrayDeque<DecodeRequest> PENDING = new ArrayDeque<>();
@@ -47,21 +53,10 @@ public final class SlideDecodeService {
     }
 
     public static CompletableFuture<TextureProvider> createTexture(byte[] data) {
-        boolean gif = GIFDecoder.checkMagic(data);
-        ImageHeaderParser.Dimensions dimensions = gif ? ImageHeaderParser.readGif(data) : ImageHeaderParser.read(data);
-        if (dimensions != null && (dimensions.width() > TextureProvider.MAX_TEXTURE_SIZE
-                || dimensions.height() > TextureProvider.MAX_TEXTURE_SIZE)) {
-            String message = "Image is too big: " + dimensions.width() + "x" + dimensions.height();
-            Slideshow.LOGGER.warn("Failed to generate texture: {}", message);
-            return CompletableFuture.failedFuture(new IOException(message));
-        }
-
-        long bytes = dimensions == null ? estimateUnknownBytes(data.length)
-                : gif ? estimateGifBytes(dimensions.width(), dimensions.height(), data.length)
-                : estimateStaticBytes(dimensions.width(), dimensions.height(), data.length);
-
+        // Header parsing and memory estimation are deferred to the decode workers so this method
+        // never blocks the calling thread (typically the network IO pool).
         Identifier identifier = SlideTextures.nextIdentifier();
-        DecodeRequest request = new DecodeRequest(data, dimensions, identifier, gif, bytes);
+        DecodeRequest request = new DecodeRequest(data, identifier, estimateUnknownBytes(data.length));
         request.result.whenComplete((_, _) -> {
             if (request.result.isCancelled()) {
                 cancelRequest(request);
@@ -98,7 +93,7 @@ public final class SlideDecodeService {
                 }
             }
             if (cancelledUpload != null) {
-                cancelledUpload.cleanupPrepared();
+                cleanupAsync(cancelledUpload::cleanupPrepared);
                 if (System.nanoTime() >= deadline) {
                     return;
                 }
@@ -123,14 +118,14 @@ public final class SlideDecodeService {
         TextureProvider provider = null;
         try {
             if (request.cancelled) {
-                upload.cleanupPrepared();
+                cleanupAsync(upload::cleanupPrepared);
                 return;
             }
             if (upload.gif != null) {
                 provider = uploadGif(upload.gif);
             } else {
                 provider = uploadStatic(upload.staticImage);
-                upload.staticImage.cleanup();
+                cleanupAsync(upload.staticImage::cleanup);
             }
             TextureProvider completedProvider = provider;
             if (!request.result.complete(completedProvider)) {
@@ -143,7 +138,7 @@ public final class SlideDecodeService {
                 } catch (Throwable ignored) {
                 }
             }
-            upload.cleanupPrepared();
+            cleanupAsync(upload::cleanupPrepared);
             request.result.completeExceptionally(unwrap(t));
         } finally {
             schedulePending();
@@ -177,7 +172,7 @@ public final class SlideDecodeService {
             }
         }
         if (toClean != null) {
-            toClean.cleanupPrepared();
+            cleanupAsync(toClean::cleanupPrepared);
         }
         schedulePending();
     }
@@ -218,6 +213,33 @@ public final class SlideDecodeService {
             if (request.cancelled) {
                 return;
             }
+            if (!request.parsed) {
+                boolean gif = GIFDecoder.checkMagic(request.data);
+                ImageHeaderParser.Dimensions dimensions = gif
+                        ? ImageHeaderParser.readGif(request.data) : ImageHeaderParser.read(request.data);
+                if (dimensions != null && (dimensions.width() > TextureProvider.MAX_TEXTURE_SIZE
+                        || dimensions.height() > TextureProvider.MAX_TEXTURE_SIZE)) {
+                    String message = "Image is too big: " + dimensions.width() + "x" + dimensions.height();
+                    Slideshow.LOGGER.warn("Failed to generate texture: {}", message);
+                    throw new IOException(message);
+                }
+                long requiredBytes = dimensions == null ? estimateUnknownBytes(request.data.length)
+                        : gif ? estimateGifBytes(dimensions.width(), dimensions.height(), request.data.length)
+                        : estimateStaticBytes(dimensions.width(), dimensions.height(), request.data.length);
+                request.gif = gif;
+                request.dimensions = dimensions;
+                request.reservationBytes = requiredBytes;
+                request.parsed = true;
+                long additional = requiredBytes - reservation.bytes();
+                if (additional > 0 && !reservation.tryGrow(additional)) {
+                    // Memory is currently held by other decodes; wait in the pending queue with
+                    // the accurate estimate instead of failing the request.
+                    reservationHandled = true;
+                    reservation.releaseInternal();
+                    requeue(request);
+                    return;
+                }
+            }
             if (request.gif) {
                 PreparedGif prepared = prepareGif(request.data, request.dimensions,
                         request.identifier, reservation);
@@ -254,6 +276,14 @@ public final class SlideDecodeService {
                 reservation.releaseInternal();
             }
             schedulePending();
+        }
+    }
+
+    private static void requeue(DecodeRequest request) {
+        synchronized (SCHEDULER_LOCK) {
+            if (!request.cancelled) {
+                PENDING.addLast(request);
+            }
         }
     }
 
@@ -300,6 +330,14 @@ public final class SlideDecodeService {
         NativeImage image = null;
         NativeImage[] mipmaps = null;
         try {
+            if (WebpToPng.isWebP(data)) {
+                data = WebpToPng.webpToPng(data);
+            }
+            if (expected != null) {
+                // Reserve for the converted PNG size before allocating the native image.
+                growReservation(reservation,
+                        estimateStaticBytes(expected.width(), expected.height(), data.length));
+            }
             image = NativeImageReader.read(data);
             int sourceWidth = image.getWidth();
             int sourceHeight = image.getHeight();
@@ -309,30 +347,23 @@ public final class SlideDecodeService {
             if (sourceWidth > TextureProvider.MAX_TEXTURE_SIZE || sourceHeight > TextureProvider.MAX_TEXTURE_SIZE) {
                 throw new IOException("Image is too big: " + sourceWidth + "x" + sourceHeight);
             }
-            long requiredBytes = estimateStaticBytes(sourceWidth, sourceHeight, data.length);
             if (expected != null) {
-                if (sourceWidth != expected.width() || sourceHeight != expected.height()
-                        || requiredBytes > reservation.bytes()) {
+                if (sourceWidth != expected.width() || sourceHeight != expected.height()) {
                     throw new IOException("Image dimensions changed during decoding");
                 }
             } else {
-                growReservation(reservation, requiredBytes);
+                growReservation(reservation,
+                        estimateStaticBytes(sourceWidth, sourceHeight, data.length));
             }
 
             image = StaticTextureProvider.downscaleIfNeeded(image, Config.getMaxTextureSize());
             int width = image.getWidth();
             int height = image.getHeight();
             Transparency transparency = image.computeTransparency();
-            if (Config.isGpuMipmapGenerationEnabled()) {
-                PreparedStatic prepared = new PreparedStatic(identifier, width, height, null, image,
-                        transparency.isOpaque(), reservation);
-                image = null;
-                return prepared;
-            }
             int maxLevel = StaticTextureProvider.clampMipLevel(width, height);
             mipmaps = MipmapGenerator.generateMipLevels(identifier, new NativeImage[]{image}, maxLevel,
                     MipmapStrategy.AUTO, 0.0F, transparency);
-            PreparedStatic prepared = new PreparedStatic(identifier, width, height, mipmaps, null,
+            PreparedStatic prepared = new PreparedStatic(identifier, width, height, mipmaps,
                     transparency.isOpaque(), reservation);
             mipmaps = null;
             image = null;
@@ -350,12 +381,8 @@ public final class SlideDecodeService {
     }
 
     private static TextureProvider uploadStatic(PreparedStatic prepared) {
-        if (prepared.mipmaps != null) {
-            return StaticTextureProvider.createUploaded(prepared.identifier, prepared.width, prepared.height,
-                    prepared.mipmaps, prepared.opaque);
-        }
-        return StaticTextureProvider.createUploadedFromBase(prepared.identifier, prepared.width, prepared.height,
-                prepared.baseImage, prepared.opaque);
+        return StaticTextureProvider.createUploaded(prepared.identifier, prepared.width, prepared.height,
+                prepared.mipmaps, prepared.opaque);
     }
 
     private static TextureProvider uploadGif(PreparedGif prepared) {
@@ -382,6 +409,19 @@ public final class SlideDecodeService {
             SlideTextures.cleanupGpuResources(resources, view, texture);
             Slideshow.LOGGER.warn("Failed to generate texture", t);
             throw new CompletionException(t);
+        }
+    }
+
+    static void cleanupAsync(Runnable cleanup) {
+        Runnable guarded = () -> {
+            try {
+                cleanup.run();
+            } catch (Throwable t) {
+                Slideshow.LOGGER.debug("Failed to clean up prepared texture", t);
+            }
+        };
+        if (!execute(guarded)) {
+            CLEANUP_EXECUTOR.execute(guarded);
         }
     }
 
@@ -470,7 +510,7 @@ public final class SlideDecodeService {
     }
 
     private static long estimateUnknownBytes(int dataLength) {
-        // The header could not be parsed: reserve the compressed data plus a minimal buffer,
+        // The header has not been parsed yet: reserve the compressed data plus a minimal buffer,
         // then grow the reservation once the worker discovers the real dimensions.
         return Math.max(0, dataLength) + 4096L;
     }
@@ -498,21 +538,19 @@ public final class SlideDecodeService {
 
     private static final class DecodeRequest {
         final byte[] data;
-        @Nullable
-        final ImageHeaderParser.Dimensions dimensions;
         final Identifier identifier;
-        final boolean gif;
-        final long reservationBytes;
+        volatile long reservationBytes;
+        @Nullable
+        volatile ImageHeaderParser.Dimensions dimensions;
+        volatile boolean gif;
+        volatile boolean parsed;
         final CompletableFuture<TextureProvider> result = new CompletableFuture<>();
         volatile boolean cancelled;
         volatile PendingUpload pendingUpload; // guarded by UPLOAD_LOCK
 
-        DecodeRequest(byte[] data, @Nullable ImageHeaderParser.Dimensions dimensions, Identifier identifier,
-                      boolean gif, long reservationBytes) {
+        DecodeRequest(byte[] data, Identifier identifier, long reservationBytes) {
             this.data = data;
-            this.dimensions = dimensions;
             this.identifier = identifier;
-            this.gif = gif;
             this.reservationBytes = reservationBytes;
         }
     }
@@ -597,18 +635,16 @@ public final class SlideDecodeService {
         final Identifier identifier;
         final int width, height;
         final NativeImage[] mipmaps;
-        final NativeImage baseImage;
         final boolean opaque;
         private final MemoryReservation reservation;
         private final AtomicBoolean cleaned = new AtomicBoolean();
 
         PreparedStatic(Identifier identifier, int width, int height, NativeImage[] mipmaps,
-                       NativeImage baseImage, boolean opaque, MemoryReservation reservation) {
+                       boolean opaque, MemoryReservation reservation) {
             this.identifier = identifier;
             this.width = width;
             this.height = height;
             this.mipmaps = mipmaps;
-            this.baseImage = baseImage;
             this.opaque = opaque;
             this.reservation = reservation;
         }
@@ -617,12 +653,8 @@ public final class SlideDecodeService {
             if (!cleaned.compareAndSet(false, true)) {
                 return;
             }
-            if (mipmaps != null) {
-                for (NativeImage mipmap : mipmaps) {
-                    closeQuietly(mipmap);
-                }
-            } else {
-                closeQuietly(baseImage);
+            for (NativeImage mipmap : mipmaps) {
+                closeQuietly(mipmap);
             }
             reservation.release();
         }

@@ -20,7 +20,6 @@ public final class AnimatedTextureProvider implements TextureProvider {
     private volatile NativeImage mImage;
     private TextureResources mResources;
     private final RenderType mRenderType;
-    private final RenderType mLowAlphaRenderType;
     private volatile boolean mClosed;
 
     private final Object mAsyncLock = new Object();
@@ -46,7 +45,6 @@ public final class AnimatedTextureProvider implements TextureProvider {
         this.mFrameDelayTime = firstFrameDelay;
         this.mResources = resources;
         this.mRenderType = renderType;
-        this.mLowAlphaRenderType = SlideRenderTypes.lowAlpha(identifier);
     }
 
     static AnimatedTextureProvider createUploaded(Identifier identifier, GIFDecoder decoder, NativeImage image,
@@ -60,7 +58,7 @@ public final class AnimatedTextureProvider implements TextureProvider {
     @Nonnull
     @Override
     public RenderType updateAndGet(long tick, float partialTick, int alpha) {
-        final RenderType renderType = SlideRenderTypes.isLowAlpha(alpha) ? mLowAlphaRenderType : mRenderType;
+        final RenderType renderType = mRenderType;
         long timeMillis = (long) ((tick + partialTick) * 50);
         if (mClosed) {
             return renderType;
@@ -181,7 +179,7 @@ public final class AnimatedTextureProvider implements TextureProvider {
         SlideTextures.release(this.mIdentifier, this.mResources);
         this.mResources = null;
         if (cleanupNow) {
-            closeNativeResources();
+            SlideDecodeService.cleanupAsync(this::closeNativeResources);
         }
     }
 }

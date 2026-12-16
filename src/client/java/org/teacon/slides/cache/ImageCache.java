@@ -31,8 +31,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ImageCache {
@@ -40,6 +43,7 @@ public final class ImageCache {
     private static final long MAX_CACHE_OBJECT_SIZE = 128L * 1024 * 1024;
     private static final long MAX_CACHE_SIZE = 512L * 1024 * 1024;
     private static final long MAX_PREALLOCATED_BYTES = 16L * 1024 * 1024;
+    private static final long SHUTDOWN_TIMEOUT_SECONDS = 5L;
     private static final int READ_BUFFER_SIZE = 8192;
     private static final int IO_THREADS = Math.clamp(Runtime.getRuntime().availableProcessors(), 2, 4);
     private static final CacheConfig CONFIG =
@@ -201,7 +205,7 @@ public final class ImageCache {
         HttpCacheContext context = HttpCacheContext.create();
         try (ClientLease clientLease = clientFor(backend);
              CloseableHttpResponse response = createResponse(clientLease.client(), location, context)) {
-            return WebpToPng.webpToPng(readEntityBytes(response, location));
+            return readEntityBytes(response, location);
         } catch (ClientProtocolException e) {
             Slideshow.LOGGER.warn("Detected invalid client protocol.", e);
             throw new CompletionException(e);
@@ -265,22 +269,62 @@ public final class ImageCache {
     }
 
     private void close() {
+        CountDownLatch closed = new CountDownLatch(1);
         if (this.backendFuture.isDone()) {
-            if (!this.backendFuture.isCompletedExceptionally()) {
-                closeBackend(this.backendFuture.join());
-            }
-            this.ioExecutor.shutdown();
-            return;
-        }
-        this.backendFuture.whenCompleteAsync((backend, _) -> {
+            final Backend backend = this.backendFuture.isCompletedExceptionally()
+                    ? null : this.backendFuture.join();
             try {
-                if (backend != null) {
-                    closeBackend(backend);
+                this.ioExecutor.execute(() -> {
+                    try {
+                        if (backend != null) {
+                            closeBackend(backend);
+                        }
+                    } finally {
+                        this.ioExecutor.shutdown();
+                        closed.countDown();
+                    }
+                });
+            } catch (RejectedExecutionException e) {
+                try {
+                    if (backend != null) {
+                        closeBackend(backend);
+                    }
+                } finally {
+                    this.ioExecutor.shutdown();
+                    closed.countDown();
                 }
-            } finally {
-                this.ioExecutor.shutdown();
             }
-        }, this.ioExecutor).exceptionally(_ -> null);
+        } else {
+            boolean scheduled = false;
+            try {
+                this.backendFuture.whenCompleteAsync((backend, _) -> {
+                    try {
+                        if (backend != null) {
+                            closeBackend(backend);
+                        }
+                    } finally {
+                        this.ioExecutor.shutdown();
+                        closed.countDown();
+                    }
+                }, this.ioExecutor).exceptionally(_ -> {
+                    closed.countDown();
+                    return null;
+                });
+                scheduled = true;
+            } catch (RejectedExecutionException ignored) {
+            }
+            if (!scheduled) {
+                this.ioExecutor.shutdown();
+                closed.countDown();
+            }
+        }
+        try {
+            if (!closed.await(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                Slideshow.LOGGER.warn("Timed out waiting for image cache to shut down.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void closeBackend(Backend backend) {

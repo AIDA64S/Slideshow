@@ -7,6 +7,9 @@ import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.*;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
 import net.minecraft.client.renderer.texture.TextureManager;
@@ -53,11 +56,31 @@ final class SlideTextures {
     static RenderType register(Identifier identifier, TextureResources resources) {
         TextureManager textureManager = Minecraft.getInstance().getTextureManager();
         textureManager.registerProvider(identifier, new ExternalTextureProvider(resources));
-        return SlideRenderTypes.translucent(identifier);
+        // Build the RenderType directly from vanilla pipelines instead of RenderTypes.entityTranslucentCull,
+        // because its memoize cache keyed by identifier would retain an entry for every dynamic slide forever.
+        RenderSetup setup = RenderSetup.builder(stage -> RenderPipelines.entity(
+                        new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.TRANSLUCENT_CULL, stage)))
+                .withTexture("Sampler0", identifier)
+                .useLightmap()
+                .useOverlay()
+                .affectsCrumbling()
+                .sortOnUpload()
+                .setOutline(RenderSetup.OutlineProperty.AFFECTS_OUTLINE)
+                .createRenderSetup();
+        return RenderType.create("entity_translucent_cull", setup);
     }
 
     static RenderType opaqueRenderType(Identifier identifier) {
-        return SlideRenderTypes.opaque(identifier);
+        // The texture is fully opaque, so the solid entity pipeline avoids alpha-cutout work.
+        RenderSetup setup = RenderSetup.nonOitBuilder(RenderPipelines.entity(
+                        new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.SOLID, null)))
+                .withTexture("Sampler0", identifier)
+                .useLightmap()
+                .useOverlay()
+                .affectsCrumbling()
+                .setOutline(RenderSetup.OutlineProperty.AFFECTS_OUTLINE)
+                .createRenderSetup();
+        return RenderType.create("entity_solid", setup);
     }
 
     static void release(Identifier identifier, TextureResources resources) {

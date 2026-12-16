@@ -18,7 +18,6 @@ import org.teacon.slides.renderer.ProjectorRenderer;
 import org.teacon.slides.renderer.SlideState;
 import org.teacon.slides.screen.ProjectorScreen;
 import org.teacon.slides.texture.SlideDecodeService;
-import org.teacon.slides.texture.SlideRenderTypes;
 
 public final class SlideshowClient implements ClientModInitializer {
     @Override
@@ -36,7 +35,6 @@ public final class SlideshowClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((_, _) -> SlideState.onPlayerLeft());
         ClientLifecycleEvents.CLIENT_STOPPING.register(_ -> ImageCache.shutdown());
 
-        SlideRenderTypes.init();
         Config.refreshProperties();
     }
 }

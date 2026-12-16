@@ -24,6 +24,9 @@ final class ImageHeaderParser {
         if (dimensions == null) {
             dimensions = readBmp(data);
         }
+        if (dimensions == null) {
+            dimensions = readWebp(data);
+        }
         return dimensions;
     }
 
@@ -110,6 +113,53 @@ final class ImageHeaderParser {
             height = -height;
         }
         return new Dimensions(width, height);
+    }
+
+    private static Dimensions readWebp(byte[] data) {
+        if (data.length < 16
+                || data[0] != 'R' || data[1] != 'I' || data[2] != 'F' || data[3] != 'F'
+                || data[8] != 'W' || data[9] != 'E' || data[10] != 'B' || data[11] != 'P') {
+            return null;
+        }
+        char c0 = (char) data[12];
+        char c1 = (char) data[13];
+        char c2 = (char) data[14];
+        char c3 = (char) data[15];
+        if (c0 == 'V' && c1 == 'P' && c2 == '8' && c3 == ' ') {
+            // Lossy VP8: frame tag (3 bytes), start code (3 bytes), 14-bit width/height.
+            if (data.length < 30
+                    || (data[20] & 0x01) != 0
+                    || (data[23] & 0xFF) != 0x9D || (data[24] & 0xFF) != 0x01 || (data[25] & 0xFF) != 0x2A) {
+                return null;
+            }
+            int width = readUInt16LE(data, 26) & 0x3FFF;
+            int height = readUInt16LE(data, 28) & 0x3FFF;
+            return width > 0 && height > 0 ? new Dimensions(width, height) : null;
+        }
+        if (c0 == 'V' && c1 == 'P' && c2 == '8' && c3 == 'L') {
+            // Lossless VP8L: signature byte followed by 14-bit width-1 and height-1.
+            if (data.length < 25 || (data[20] & 0xFF) != 0x2F) {
+                return null;
+            }
+            int bits = readIntLE(data, 21);
+            int width = (bits & 0x3FFF) + 1;
+            int height = ((bits >>> 14) & 0x3FFF) + 1;
+            return new Dimensions(width, height);
+        }
+        if (c0 == 'V' && c1 == 'P' && c2 == '8' && c3 == 'X') {
+            // Extended VP8X: 24-bit canvas width-1 and height-1 after flags and reserved bytes.
+            if (data.length < 30) {
+                return null;
+            }
+            int width = 1 + ((data[24] & 0xFF) | ((data[25] & 0xFF) << 8) | ((data[26] & 0xFF) << 16));
+            int height = 1 + ((data[27] & 0xFF) | ((data[28] & 0xFF) << 8) | ((data[29] & 0xFF) << 16));
+            return width > 0 && height > 0 ? new Dimensions(width, height) : null;
+        }
+        return null;
+    }
+
+    private static int readUInt16LE(byte[] data, int offset) {
+        return (data[offset] & 0xFF) | ((data[offset + 1] & 0xFF) << 8);
     }
 
     private static int readIntBE(byte[] data, int offset) {

@@ -35,7 +35,7 @@ public final class ProjectorRenderState extends BlockEntityRenderState {
                 .translate(0.0f, 0.5f, 0.0f)
                 .mul(rotation.matrix())
                 .translate(-0.5f, 0.0f, 0.5f - height)
-                .translate(offsetX, -offsetZ, offsetY)
+                .translate(offsetX, -offsetZ, -offsetY)
                 .scale(width, 1.0f, height);
 
         float minX = Float.POSITIVE_INFINITY;

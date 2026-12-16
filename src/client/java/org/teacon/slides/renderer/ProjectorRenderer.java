@@ -80,7 +80,8 @@ public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlo
         poseStack.pushPose();
         poseStack.mulPose(state.localTransform());
         state.slide.submit(poseStack, collector, state.width, state.height, state.color,
-                state.front, state.back, SlideState.getAnimationTick(), state.partialTick);
+                state.front, state.back, state.rotation.isFlipped(),
+                SlideState.getAnimationTick(), state.partialTick);
         poseStack.popPose();
     }
 

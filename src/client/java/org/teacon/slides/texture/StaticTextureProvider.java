@@ -9,13 +9,10 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.MipmapGenerator;
-import net.minecraft.client.renderer.texture.MipmapStrategy;
 import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import org.teacon.slides.Slideshow;
-import org.teacon.slides.config.Config;
 
 import javax.annotation.Nonnull;
 import java.util.concurrent.CompletionException;
@@ -27,7 +24,6 @@ public final class StaticTextureProvider implements TextureProvider {
     private final int mWidth, mHeight;
     private TextureResources mResources;
     private final RenderType mRenderType;
-    private final RenderType mLowAlphaRenderType;
     private final RenderType mOpaqueRenderType;
     private boolean mClosed;
 
@@ -37,7 +33,6 @@ public final class StaticTextureProvider implements TextureProvider {
         this.mHeight = uploaded.height();
         this.mResources = uploaded.resources();
         this.mRenderType = uploaded.renderType();
-        this.mLowAlphaRenderType = SlideRenderTypes.lowAlpha(identifier);
         this.mOpaqueRenderType = uploaded.opaqueRenderType();
     }
 
@@ -50,79 +45,26 @@ public final class StaticTextureProvider implements TextureProvider {
         return new StaticTextureProvider(identifier, uploadMipmaps(identifier, width, height, mipmaps, opaque));
     }
 
-    /**
-     * Uploads an already-decoded static image and generates its mip levels using the GPU when enabled.
-     * The caller keeps ownership of {@code baseImage} and must close it after this method returns.
-     */
-    static StaticTextureProvider createUploadedFromBase(Identifier identifier, int width, int height,
-                                                        NativeImage baseImage, boolean opaque) {
-        return new StaticTextureProvider(identifier, uploadBase(identifier, width, height, baseImage, opaque));
-    }
-
     private record UploadedTexture(int width, int height, TextureResources resources,
                                    RenderType renderType, RenderType opaqueRenderType) {
-    }
-
-    @FunctionalInterface
-    private interface Uploader {
-        void upload(GpuDevice device, CommandEncoder encoder, GpuTexture texture);
     }
 
     private static UploadedTexture uploadMipmaps(Identifier identifier, int width, int height,
                                                  NativeImage[] mipmaps, boolean opaque) {
         int usage = GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING;
-        return uploadTexture(identifier, width, height, mipmaps.length, usage, opaque, (_, encoder, texture) -> {
-            for (int level = 0; level < mipmaps.length; ++level) {
-                SlideTextures.upload(encoder, mipmaps[level], texture, level);
-            }
-        });
-    }
-
-    private static UploadedTexture uploadBase(Identifier identifier, int width, int height,
-                                              NativeImage baseImage, boolean opaque) {
-        int mipLevels = clampMipLevel(width, height) + 1;
-        int usage = GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING;
-        if (mipLevels > 1) {
-            usage |= GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_RENDER_ATTACHMENT;
-        }
-        return uploadTexture(identifier, width, height, mipLevels, usage, opaque, (device, encoder, texture) -> {
-            SlideTextures.upload(encoder, baseImage, texture, 0);
-            if (mipLevels > 1) {
-                boolean gpuSuccess = Config.isGpuMipmapGenerationEnabled()
-                        && GpuMipmapGenerator.generate(device, encoder, texture,
-                        width, height, mipLevels, "Slideshow " + identifier);
-                if (!gpuSuccess) {
-                    NativeImage[] mipmaps = MipmapGenerator.generateMipLevels(identifier, new NativeImage[]{baseImage},
-                            mipLevels - 1, MipmapStrategy.AUTO, 0.0F, baseImage.computeTransparency());
-                    try {
-                        for (int level = 0; level < mipmaps.length; ++level) {
-                            SlideTextures.upload(encoder, mipmaps[level], texture, level);
-                        }
-                    } finally {
-                        for (int level = 1; level < mipmaps.length; ++level) {
-                            try {
-                                mipmaps[level].close();
-                            } catch (Throwable ignored) {
-                            }
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    private static UploadedTexture uploadTexture(Identifier identifier, int width, int height,
-                                                 int mipLevels, int usage, boolean opaque, Uploader uploader) {
         GpuTexture texture = null;
         GpuTextureView view = null;
         TextureResources resources = null;
         try {
             GpuDevice device = RenderSystem.getDevice();
-            texture = SlideTextures.createTexture("Slideshow " + identifier, width, height, mipLevels, usage);
+            texture = SlideTextures.createTexture("Slideshow " + identifier, width, height, mipmaps.length, usage);
             view = device.createTextureView(texture);
             GpuSampler sampler = SlideTextures.createSampler(FilterMode.NEAREST, true);
             resources = new TextureResources(texture, view, sampler);
-            uploader.upload(device, device.createCommandEncoder(), texture);
+            CommandEncoder encoder = device.createCommandEncoder();
+            for (int level = 0; level < mipmaps.length; ++level) {
+                SlideTextures.upload(encoder, mipmaps[level], texture, level);
+            }
 
             RenderType renderType = SlideTextures.register(identifier, resources);
             RenderType opaqueRenderType = opaque ? SlideTextures.opaqueRenderType(identifier) : null;
@@ -180,7 +122,7 @@ public final class StaticTextureProvider implements TextureProvider {
         if (alpha == 255 && this.mOpaqueRenderType != null) {
             return this.mOpaqueRenderType;
         }
-        return SlideRenderTypes.isLowAlpha(alpha) ? this.mLowAlphaRenderType : this.mRenderType;
+        return this.mRenderType;
     }
 
     @Override
