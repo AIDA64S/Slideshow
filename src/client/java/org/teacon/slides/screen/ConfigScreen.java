@@ -34,12 +34,8 @@ public final class ConfigScreen extends Screen {
     private static final Component CONFIG_HOST = Component.translatable("gui.slide_show.config.host");
     private static final Component CONFIG_PORT = Component.translatable("gui.slide_show.config.port");
     private static final Component CONFIG_VIEW_DISTANCE = Component.translatable("gui.slide_show.config.view_distance");
-    private static final Component ASYNC_DECODE = Component.translatable("gui.slide_show.config.async_decode");
-    private static final Component ASYNC_DECODE_ON = Component.translatable("gui.slide_show.config.async_decode_on");
-    private static final Component ASYNC_DECODE_OFF = Component.translatable("gui.slide_show.config.async_decode_off");
     private static final Component CONFIG_ASYNC_THREADS = Component.translatable("gui.slide_show.config.async_decode_threads");
     private static final Component CONFIG_ASYNC_MEMORY = Component.translatable("gui.slide_show.config.async_decode_memory");
-    private static final Component CONFIG_ASYNC_THRESHOLD = Component.translatable("gui.slide_show.config.async_decode_threshold");
     private static final Component CONFIG_MAX_TEXTURE_SIZE = Component.translatable("gui.slide_show.config.max_texture_size");
     private static final Component GPU_MIPMAP = Component.translatable("gui.slide_show.config.gpu_mipmap");
     private static final Component GPU_MIPMAP_ON = Component.translatable("gui.slide_show.config.gpu_mipmap_on");
@@ -49,10 +45,8 @@ public final class ConfigScreen extends Screen {
     private String host;
     private int port;
     private int viewDistance;
-    private boolean asyncDecode;
     private int asyncDecodeThreads;
     private int asyncDecodeMemoryMB;
-    private int asyncDecodeThresholdPixels;
     private int maxTextureSize;
     private boolean gpuMipmapGeneration;
     private boolean isChanged;
@@ -64,10 +58,8 @@ public final class ConfigScreen extends Screen {
         this.host = Config.getHost();
         this.port = Config.getPort();
         this.viewDistance = Config.getViewDistance();
-        this.asyncDecode = Config.isAsyncDecodeEnabled();
         this.asyncDecodeThreads = Config.getAsyncDecodeThreads();
         this.asyncDecodeMemoryMB = Config.getAsyncDecodeMemoryMB();
-        this.asyncDecodeThresholdPixels = Config.getAsyncDecodeThresholdPixels();
         this.maxTextureSize = Config.getMaxTextureSize();
         this.gpuMipmapGeneration = Config.isGpuMipmapGenerationEnabled();
         this.isChanged = false;
@@ -86,19 +78,15 @@ public final class ConfigScreen extends Screen {
                 Config.MIN_PORT, Config.MAX_PORT, value -> this.port = value));
         addRenderableWidget(createIntegerField(4, CONFIG_VIEW_DISTANCE, this.viewDistance, "256", 3,
                 1, Config.MAX_VIEW_DISTANCE, value -> this.viewDistance = value));
-        addRenderableWidget(createToggleButton(5, () -> this.asyncDecode, value -> this.asyncDecode = value,
-                ASYNC_DECODE_ON, ASYNC_DECODE_OFF));
-        addRenderableWidget(createIntegerField(6, CONFIG_ASYNC_THREADS, this.asyncDecodeThreads, "2", 2,
+        addRenderableWidget(createIntegerField(5, CONFIG_ASYNC_THREADS, this.asyncDecodeThreads, "2", 2,
                 Config.MIN_ASYNC_DECODE_THREADS, Config.MAX_ASYNC_DECODE_THREADS,
                 value -> this.asyncDecodeThreads = value));
-        addRenderableWidget(createIntegerField(7, CONFIG_ASYNC_MEMORY, this.asyncDecodeMemoryMB, "128", 4,
+        addRenderableWidget(createIntegerField(6, CONFIG_ASYNC_MEMORY, this.asyncDecodeMemoryMB, "128", 4,
                 Config.MIN_ASYNC_DECODE_MEMORY_MB, Config.MAX_ASYNC_DECODE_MEMORY_MB,
                 value -> this.asyncDecodeMemoryMB = value));
-        addRenderableWidget(createIntegerField(8, CONFIG_ASYNC_THRESHOLD, this.asyncDecodeThresholdPixels, "262144", 8,
-                0, Config.MAX_ASYNC_DECODE_THRESHOLD_PIXELS, value -> this.asyncDecodeThresholdPixels = value));
-        addRenderableWidget(createIntegerField(9, CONFIG_MAX_TEXTURE_SIZE, this.maxTextureSize, "4096", 4,
+        addRenderableWidget(createIntegerField(7, CONFIG_MAX_TEXTURE_SIZE, this.maxTextureSize, "4096", 4,
                 Config.MIN_MAX_TEXTURE_SIZE, Config.MAX_MAX_TEXTURE_SIZE, value -> this.maxTextureSize = value));
-        addRenderableWidget(createToggleButton(10, () -> this.gpuMipmapGeneration,
+        addRenderableWidget(createToggleButton(8, () -> this.gpuMipmapGeneration,
                 value -> this.gpuMipmapGeneration = value, GPU_MIPMAP_ON, GPU_MIPMAP_OFF));
     }
 
@@ -160,12 +148,10 @@ public final class ConfigScreen extends Screen {
         gui.text(this.font, CONFIG_HOST, SQUARE_SIZE, rowY(2) + TEXT_PADDING, ARGB_WHITE, true);
         gui.text(this.font, CONFIG_PORT, SQUARE_SIZE, rowY(3) + TEXT_PADDING, ARGB_WHITE, true);
         gui.text(this.font, CONFIG_VIEW_DISTANCE, SQUARE_SIZE, rowY(4) + TEXT_PADDING, ARGB_WHITE, true);
-        gui.text(this.font, ASYNC_DECODE, SQUARE_SIZE, rowY(5) + TEXT_PADDING, ARGB_WHITE, true);
-        gui.text(this.font, CONFIG_ASYNC_THREADS, SQUARE_SIZE, rowY(6) + TEXT_PADDING, ARGB_WHITE, true);
-        gui.text(this.font, CONFIG_ASYNC_MEMORY, SQUARE_SIZE, rowY(7) + TEXT_PADDING, ARGB_WHITE, true);
-        gui.text(this.font, CONFIG_ASYNC_THRESHOLD, SQUARE_SIZE, rowY(8) + TEXT_PADDING, ARGB_WHITE, true);
-        gui.text(this.font, CONFIG_MAX_TEXTURE_SIZE, SQUARE_SIZE, rowY(9) + TEXT_PADDING, ARGB_WHITE, true);
-        gui.text(this.font, GPU_MIPMAP, SQUARE_SIZE, rowY(10) + TEXT_PADDING, ARGB_WHITE, true);
+        gui.text(this.font, CONFIG_ASYNC_THREADS, SQUARE_SIZE, rowY(5) + TEXT_PADDING, ARGB_WHITE, true);
+        gui.text(this.font, CONFIG_ASYNC_MEMORY, SQUARE_SIZE, rowY(6) + TEXT_PADDING, ARGB_WHITE, true);
+        gui.text(this.font, CONFIG_MAX_TEXTURE_SIZE, SQUARE_SIZE, rowY(7) + TEXT_PADDING, ARGB_WHITE, true);
+        gui.text(this.font, GPU_MIPMAP, SQUARE_SIZE, rowY(8) + TEXT_PADDING, ARGB_WHITE, true);
         super.extractRenderState(gui);
     }
 
@@ -177,10 +163,8 @@ public final class ConfigScreen extends Screen {
             Config.setHost(this.host);
             Config.setPort(this.port);
             Config.setViewDistance(this.viewDistance);
-            Config.setAsyncDecodeEnabled(this.asyncDecode);
             Config.setAsyncDecodeThreads(this.asyncDecodeThreads);
             Config.setAsyncDecodeMemoryMB(this.asyncDecodeMemoryMB);
-            Config.setAsyncDecodeThresholdPixels(this.asyncDecodeThresholdPixels);
             Config.setMaxTextureSize(this.maxTextureSize);
             Config.setGpuMipmapGenerationEnabled(this.gpuMipmapGeneration);
             Config.saveToFile();
