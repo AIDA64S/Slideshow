@@ -4,10 +4,13 @@ import org.teacon.slides.Slideshow;
 import org.teacon.slides.texture.TextureProvider;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.Iterator;
 
 final class WebpToPng {
     private static final int MIN_BUFFER_SIZE = 8192;
@@ -26,13 +29,13 @@ final class WebpToPng {
     }
 
     private static byte[] convertWebpToPng(byte[] webp) {
-        var readers = ImageIO.getImageReadersByFormatName("webp");
+        Iterator<ImageReader> readers = ImageIO.getImageReadersByFormatName("webp");
         if (!readers.hasNext()) {
             return webp;
         }
-        var webpReader = readers.next();
-        try (var bais = new ByteArrayInputStream(webp);
-             var inputStream = new MemoryCacheImageInputStream(bais)) {
+        ImageReader webpReader = readers.next();
+        try (ByteArrayInputStream bais = new ByteArrayInputStream(webp);
+             MemoryCacheImageInputStream inputStream = new MemoryCacheImageInputStream(bais)) {
             webpReader.setInput(inputStream);
             int width = webpReader.getWidth(0);
             int height = webpReader.getHeight(0);
@@ -40,9 +43,9 @@ final class WebpToPng {
                     || width > TextureProvider.MAX_TEXTURE_SIZE || height > TextureProvider.MAX_TEXTURE_SIZE) {
                 return webp;
             }
-            var image = webpReader.read(0);
-            var out = new ByteArrayOutputStream(Math.max(MIN_BUFFER_SIZE, webp.length));
-            try (var outputStream = new MemoryCacheImageOutputStream(out)) {
+            BufferedImage image = webpReader.read(0);
+            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(MIN_BUFFER_SIZE, webp.length));
+            try (MemoryCacheImageOutputStream outputStream = new MemoryCacheImageOutputStream(out)) {
                 ImageIO.write(image, "png", outputStream);
                 outputStream.flush();
             }
