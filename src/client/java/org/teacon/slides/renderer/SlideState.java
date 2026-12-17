@@ -122,9 +122,7 @@ public final class SlideState {
 
     private void cancelLoading() {
         mCancelled = true;
-        if (mState == State.LOADING) {
-            mState = State.LOADED;
-        }
+        mState = State.CLOSED;
         CompletableFuture<TextureProvider> future = mPendingTexture.getAndSet(null);
         if (future != null) {
             future.cancel(false);
@@ -133,7 +131,7 @@ public final class SlideState {
 
     @Nonnull
     private Slide getWithUpdate() {
-        if (mState != State.FAILED) {
+        if (mState == State.LOADING || mState == State.LOADED) {
             mCounter = RECYCLE_SECONDS;
         }
         return mSlide;
@@ -149,8 +147,7 @@ public final class SlideState {
                     assert mSlide == IconSlide.DEFAULT_LOADING;
                     cancelLoading();
                 } else {
-                    assert mSlide instanceof IconSlide;
-                    assert mState == State.FAILED;
+                    assert mState != State.FAILED || mSlide instanceof IconSlide;
                 }
             });
             return true;
@@ -172,6 +169,6 @@ public final class SlideState {
     }
 
     public enum State {
-        FAILED, LOADING, LOADED
+        FAILED, LOADING, LOADED, CLOSED
     }
 }
