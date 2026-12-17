@@ -112,9 +112,11 @@ public final class ProjectorBlock extends Block implements EntityBlock {
             if (blockEntity instanceof ProjectorBlockEntity projectorBlockEntity) {
                 player.openMenu(projectorBlockEntity);
                 return InteractionResult.SUCCESS;
+            } else {
+                return InteractionResult.FAIL;
             }
         }
-        return InteractionResult.FAIL;
+        return InteractionResult.SUCCESS;
     }
 
     @Override
