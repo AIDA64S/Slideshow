@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.teacon.slides.Slideshow;
@@ -13,7 +14,7 @@ import org.teacon.slides.projector.ProjectorBlockEntity;
 import javax.annotation.Nonnull;
 
 public class UpdatePayload implements CustomPacketPayload {
-    public static final CustomPacketPayload.Type<UpdatePayload> UPDATE_CHANNEL = CustomPacketPayload.createType(Slideshow.ID + "-update");
+    public static final CustomPacketPayload.Type<UpdatePayload> UPDATE_CHANNEL = new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Slideshow.ID, "update"));
 
     public static final StreamCodec<FriendlyByteBuf, UpdatePayload> UPDATE = StreamCodec.of((buf, data) -> data.writeToBuf(buf), UpdatePayload::new);
 
