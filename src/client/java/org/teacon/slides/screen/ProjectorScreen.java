@@ -115,7 +115,7 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         }
         BlockEntity blockEntity = level.getBlockEntity(blockPos);
         if (blockEntity instanceof ProjectorBlockEntity projectorBlockEntity) {
-            this.data = projectorBlockEntity.getProjectorBlockEntityData();
+            this.data = projectorBlockEntity.getProjectorBlockEntityData().copy();
             this.mImgUrl = this.data.getLocation();
             this.mImageColor = this.data.getColor();
             this.mImageSize = new Vector2f(this.data.getWidth(), this.data.getHeight());
@@ -320,7 +320,7 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         if (this.data != null) {
             if (!this.mURLInput.isFocused()) {
                 if (mSyncAspectRatio != SyncAspectRatio.SYNCED && !mInvalidWidth && !mInvalidHeight) {
-                    Slide slide = SlideState.getSlide(data.getLocation());
+                    Slide slide = SlideState.getSlide(mImgUrl);
                     float aspect = slide == null ? Float.NaN : slide.getImageAspectRatio();
                     if (!Float.isNaN(aspect)) {
                         if (mSyncAspectRatio == SyncAspectRatio.SYNC_WIDTH_WITH_HEIGHT) {
@@ -456,7 +456,9 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
                 BlockState blockState = blockEntity.getBlockState().setValue(ProjectorBlock.ROTATION, mRotation);
                 level.setBlock(this.blockPos, blockState, ProjectorBlock.UPDATE_NONE);
             }
-            UpdatePayloadClient.send(new UpdatePayload(blockPos, networkData, mRotation));
+            if (minecraft.getConnection() != null) {
+                UpdatePayloadClient.send(new UpdatePayload(blockPos, networkData, mRotation));
+            }
         }
     }
 
