@@ -22,17 +22,10 @@ final class FileCacheResource implements Resource {
         this.deleteOnDispose = deleteOnDispose;
     }
 
-    /**
-     * A reference to an immutable, content-addressed cache file managed by {@link CacheStorage}.
-     * Disposing this handle must not delete the shared file.
-     */
     static FileCacheResource shared(Path path, long length) {
         return new FileCacheResource(path, length, false);
     }
 
-    /**
-     * A temporary file owned by this resource (used for oversized streaming responses).
-     */
     static FileCacheResource owned(Path path, long length) {
         return new FileCacheResource(path, length, true);
     }

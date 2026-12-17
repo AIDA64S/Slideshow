@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import org.apache.http.HttpHost;
 import org.teacon.slides.Slideshow;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -18,23 +19,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class Config {
-    private static volatile boolean proxySwitch = false;
-    private static volatile String host = "localhost";
-    private static volatile int port = 8080;
-    private static volatile int viewDistance = 256;
-    private static volatile int asyncDecodeThreads = 2;
-    private static volatile int asyncDecodeMemoryMB = 128;
-    private static volatile int maxTextureSize = 4096;
-    private static volatile HttpHost PROXY;
-
-    private static final String PROXY_SWITCH = "proxySwitch";
-    private static final String HOST = "host";
-    private static final String PORT = "port";
-    private static final String VIEW_DISTANCE = "slideshowViewDistance";
-    private static final String ASYNC_DECODE_THREADS = "asyncDecodeThreads";
-    private static final String ASYNC_DECODE_MEMORY_MB = "asyncDecodeMemoryMB";
-    private static final String MAX_TEXTURE_SIZE = "maxTextureSize";
-
     public static final int MAX_HOST_LENGTH = 256;
     public static final int MIN_PORT = 1024;
     public static final int MAX_PORT = 65535;
@@ -46,6 +30,15 @@ public final class Config {
     public static final int MIN_MAX_TEXTURE_SIZE = 64;
     public static final int MAX_MAX_TEXTURE_SIZE = 4096;
 
+    private static final String PROXY_SWITCH = "proxySwitch";
+    private static final String HOST = "host";
+    private static final String PORT = "port";
+    private static final String VIEW_DISTANCE = "slideshowViewDistance";
+    private static final String ASYNC_DECODE_THREADS = "asyncDecodeThreads";
+    private static final String ASYNC_DECODE_MEMORY_MB = "asyncDecodeMemoryMB";
+    private static final String MAX_TEXTURE_SIZE = "maxTextureSize";
+    private static final Values DEFAULT_VALUES = new Values(false, "localhost", 8080, 256, 2, 128, 4096);
+    private static volatile Snapshot SNAPSHOT = new Snapshot(DEFAULT_VALUES, null);
     private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path CONFIG_PATH = Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("slideshow.json");
     private static final ExecutorService CONFIG_IO_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
@@ -54,64 +47,28 @@ public final class Config {
         return thread;
     });
 
-    public static boolean isProxySwitch() {
-        return proxySwitch;
+    public static Values values() {
+        return SNAPSHOT.values();
     }
 
     public static int getViewDistance() {
-        return viewDistance;
+        return SNAPSHOT.values().viewDistance();
     }
 
-    public static String getHost() {
-        return host;
-    }
-
-    public static int getPort() {
-        return port;
-    }
-
-    public static HttpHost getPROXY() {
-        return PROXY;
+    public static @Nullable HttpHost getPROXY() {
+        return SNAPSHOT.proxy();
     }
 
     public static int getAsyncDecodeThreads() {
-        return asyncDecodeThreads;
+        return SNAPSHOT.values().asyncDecodeThreads();
     }
 
     public static int getAsyncDecodeMemoryMB() {
-        return asyncDecodeMemoryMB;
+        return SNAPSHOT.values().asyncDecodeMemoryMB();
     }
 
     public static int getMaxTextureSize() {
-        return maxTextureSize;
-    }
-
-    public static void setProxySwitch(boolean proxySwitch) {
-        Config.proxySwitch = proxySwitch;
-    }
-
-    public static void setHost(String host) {
-        Config.host = host.trim();
-    }
-
-    public static void setPort(int port) {
-        Config.port = port;
-    }
-
-    public static void setViewDistance(int viewDistance) {
-        Config.viewDistance = viewDistance;
-    }
-
-    public static void setAsyncDecodeThreads(int asyncDecodeThreads) {
-        Config.asyncDecodeThreads = asyncDecodeThreads;
-    }
-
-    public static void setAsyncDecodeMemoryMB(int asyncDecodeMemoryMB) {
-        Config.asyncDecodeMemoryMB = asyncDecodeMemoryMB;
-    }
-
-    public static void setMaxTextureSize(int maxTextureSize) {
-        Config.maxTextureSize = maxTextureSize;
+        return SNAPSHOT.values().maxTextureSize();
     }
 
     public static void refreshProperties() {
@@ -121,24 +78,25 @@ public final class Config {
             if (Files.exists(CONFIG_PATH)) {
                 jsonConfig = JsonParser.parseString(Files.readString(CONFIG_PATH, StandardCharsets.UTF_8)).getAsJsonObject();
             } else {
-                saveToFile();
+                saveToFile(SNAPSHOT.values());
             }
         } catch (Exception e) {
             Slideshow.LOGGER.warn("Failed to read configuration file, recreating defaults", e);
-            saveToFile();
+            saveToFile(SNAPSHOT.values());
         }
-        if (jsonConfig != null) {
-            applyConfig(jsonConfig);
-        }
-        updateProxy();
-        Slideshow.LOGGER.info("Multithreaded decoding loaded: threads={}, memory={}MB, maxTextureSize={}", asyncDecodeThreads, asyncDecodeMemoryMB, maxTextureSize);
+        Values values = jsonConfig == null ? SNAPSHOT.values() : parseConfig(jsonConfig, SNAPSHOT.values());
+        publish(values);
+        Slideshow.LOGGER.info("Multithreaded decoding loaded: threads={}, memory={}MB, maxTextureSize={}",
+                values.asyncDecodeThreads(), values.asyncDecodeMemoryMB(), values.maxTextureSize());
     }
 
-    private static void applyConfig(JsonObject jsonConfig) {
+    private static Values parseConfig(JsonObject jsonConfig, Values current) {
+        boolean proxySwitch = current.proxySwitch();
         try {
             proxySwitch = jsonConfig.get(PROXY_SWITCH).getAsBoolean();
         } catch (Exception ignored) {
         }
+        String host = current.host();
         try {
             String value = jsonConfig.get(HOST).getAsString().trim();
             if (!value.isEmpty() && value.length() <= MAX_HOST_LENGTH) {
@@ -146,6 +104,7 @@ public final class Config {
             }
         } catch (Exception ignored) {
         }
+        int port = current.port();
         try {
             int value = jsonConfig.get(PORT).getAsInt();
             if (value >= MIN_PORT && value <= MAX_PORT) {
@@ -153,6 +112,7 @@ public final class Config {
             }
         } catch (Exception ignored) {
         }
+        int viewDistance = current.viewDistance();
         try {
             int value = jsonConfig.get(VIEW_DISTANCE).getAsInt();
             if (value > 0 && value <= MAX_VIEW_DISTANCE) {
@@ -160,6 +120,7 @@ public final class Config {
             }
         } catch (Exception ignored) {
         }
+        int asyncDecodeThreads = current.asyncDecodeThreads();
         try {
             int value = jsonConfig.get(ASYNC_DECODE_THREADS).getAsInt();
             if (value >= MIN_ASYNC_DECODE_THREADS && value <= MAX_ASYNC_DECODE_THREADS) {
@@ -167,6 +128,7 @@ public final class Config {
             }
         } catch (Exception ignored) {
         }
+        int asyncDecodeMemoryMB = current.asyncDecodeMemoryMB();
         try {
             int value = jsonConfig.get(ASYNC_DECODE_MEMORY_MB).getAsInt();
             if (value >= MIN_ASYNC_DECODE_MEMORY_MB && value <= MAX_ASYNC_DECODE_MEMORY_MB) {
@@ -174,6 +136,7 @@ public final class Config {
             }
         } catch (Exception ignored) {
         }
+        int maxTextureSize = current.maxTextureSize();
         try {
             int value = jsonConfig.get(MAX_TEXTURE_SIZE).getAsInt();
             if (value >= MIN_MAX_TEXTURE_SIZE && value <= MAX_MAX_TEXTURE_SIZE) {
@@ -181,52 +144,50 @@ public final class Config {
             }
         } catch (Exception ignored) {
         }
+        return new Values(proxySwitch, host, port, viewDistance, asyncDecodeThreads, asyncDecodeMemoryMB, maxTextureSize);
     }
 
-    private static void updateProxy() {
-        if (!proxySwitch || host == null || host.isBlank()) {
-            PROXY = null;
-            return;
+    private static void publish(Values values) {
+        HttpHost proxy = null;
+        if (values.proxySwitch() && !values.host().isBlank()) {
+            try {
+                proxy = new HttpHost(values.host(), values.port());
+            } catch (IllegalArgumentException e) {
+                Slideshow.LOGGER.warn("Invalid proxy configuration: {}:{}", values.host(), values.port(), e);
+            }
         }
-        try {
-            PROXY = new HttpHost(host, port);
+        SNAPSHOT = new Snapshot(values, proxy);
+        if (proxy != null) {
             Slideshow.LOGGER.info("Proxy loaded");
-            Slideshow.LOGGER.info(HOST + ": {}", host);
-            Slideshow.LOGGER.info(PORT + ": {}", port);
-        } catch (IllegalArgumentException e) {
-            PROXY = null;
-            Slideshow.LOGGER.warn("Invalid proxy configuration: {}:{}", host, port, e);
+            Slideshow.LOGGER.info(HOST + ": {}", values.host());
+            Slideshow.LOGGER.info(PORT + ": {}", values.port());
         }
     }
 
-    private static JsonObject buildConfigJson() {
+    private static JsonObject buildConfigJson(Values values) {
         final JsonObject jsonConfig = new JsonObject();
-        jsonConfig.addProperty(PROXY_SWITCH, proxySwitch);
-        jsonConfig.addProperty(HOST, host);
-        jsonConfig.addProperty(PORT, port);
-        jsonConfig.addProperty(VIEW_DISTANCE, viewDistance);
-        jsonConfig.addProperty(ASYNC_DECODE_THREADS, asyncDecodeThreads);
-        jsonConfig.addProperty(ASYNC_DECODE_MEMORY_MB, asyncDecodeMemoryMB);
-        jsonConfig.addProperty(MAX_TEXTURE_SIZE, maxTextureSize);
+        jsonConfig.addProperty(PROXY_SWITCH, values.proxySwitch());
+        jsonConfig.addProperty(HOST, values.host());
+        jsonConfig.addProperty(PORT, values.port());
+        jsonConfig.addProperty(VIEW_DISTANCE, values.viewDistance());
+        jsonConfig.addProperty(ASYNC_DECODE_THREADS, values.asyncDecodeThreads());
+        jsonConfig.addProperty(ASYNC_DECODE_MEMORY_MB, values.asyncDecodeMemoryMB());
+        jsonConfig.addProperty(MAX_TEXTURE_SIZE, values.maxTextureSize());
         return jsonConfig;
     }
 
-    /**
-     * Saves (optionally) and reloads the config on the background config IO thread, then invokes
-     * {@code onComplete} on the same thread after the new values have been applied.
-     */
-    public static void commitAsync(boolean save, Runnable onComplete) {
+    public static void commitAsync(boolean save, @Nullable Values newValues, Runnable onComplete) {
         CONFIG_IO_EXECUTOR.execute(() -> {
             if (save) {
-                saveToFile();
+                saveToFile(newValues != null ? newValues : SNAPSHOT.values());
             }
             refreshProperties();
             onComplete.run();
         });
     }
 
-    public static void saveToFile() {
-        final JsonObject jsonConfig = buildConfigJson();
+    private static void saveToFile(Values values) {
+        final JsonObject jsonConfig = buildConfigJson(values);
         Path temp = null;
         try {
             Path parent = CONFIG_PATH.getParent();
@@ -253,5 +214,15 @@ public final class Config {
                 }
             }
         }
+    }
+
+    public record Values(boolean proxySwitch, String host, int port, int viewDistance, int asyncDecodeThreads,
+                         int asyncDecodeMemoryMB, int maxTextureSize) {
+        public Values {
+            host = host.trim();
+        }
+    }
+
+    private record Snapshot(Values values, @Nullable HttpHost proxy) {
     }
 }

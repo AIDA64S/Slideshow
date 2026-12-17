@@ -31,32 +31,14 @@ final class CacheStorage implements HttpCacheStorage {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final long SAVE_DELAY_SECONDS = 5L;
     private static final long PENDING_DELETE_GRACE_NANOS = TimeUnit.SECONDS.toNanos(5L);
-
-    private record Snapshot(long version, Map<String, Entry> entries) {
-    }
-
-    private record Entry(Path path, HttpCacheEntry cacheEntry) {
-    }
-
-    private static final class FileReference {
-        int count;
-        final long bytes;
-
-        FileReference(long bytes) {
-            this.bytes = bytes;
-        }
-    }
-
     private final Path parentPath;
     private final Path keyFilePath;
     private final Executor saveExecutor;
     private final long maxTotalBytes;
-
     private final Map<String, Entry> entries = new LinkedHashMap<>(16, 0.75F, true);
     private final Map<Path, FileReference> fileReferences = new HashMap<>();
     private final Map<Path, Long> pendingDeletions = new HashMap<>();
     private long totalBytes;
-
     private final Object saveLock = new Object();
     private long changeVersion;
     private long savedVersion;
@@ -474,6 +456,21 @@ final class CacheStorage implements HttpCacheStorage {
         if (changed) {
             this.markDirty();
             this.evictIfNeeded(url);
+        }
+    }
+
+    private record Snapshot(long version, Map<String, Entry> entries) {
+    }
+
+    private record Entry(Path path, HttpCacheEntry cacheEntry) {
+    }
+
+    private static final class FileReference {
+        int count;
+        final long bytes;
+
+        FileReference(long bytes) {
+            this.bytes = bytes;
         }
     }
 }

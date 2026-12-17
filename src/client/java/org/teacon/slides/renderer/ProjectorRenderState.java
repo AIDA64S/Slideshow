@@ -23,7 +23,6 @@ public final class ProjectorRenderState extends BlockEntityRenderState {
     public float offsetY;
     public float offsetZ;
     public float partialTick;
-
     private final Matrix4f mLocalTransform = new Matrix4f();
     private AABB mWorldBounds = new AABB(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
@@ -37,7 +36,6 @@ public final class ProjectorRenderState extends BlockEntityRenderState {
                 .translate(-0.5f, 0.0f, 0.5f - height)
                 .translate(offsetX, -offsetZ, -offsetY)
                 .scale(width, 1.0f, height);
-
         float minX = Float.POSITIVE_INFINITY;
         float minY = Float.POSITIVE_INFINITY;
         float minZ = Float.POSITIVE_INFINITY;
@@ -59,8 +57,7 @@ public final class ProjectorRenderState extends BlockEntityRenderState {
                 if (worldZ > maxZ) maxZ = (float) worldZ;
             }
         }
-        mWorldBounds = new AABB(minX - 0.01, minY - 0.01, minZ - 0.01,
-                maxX + 0.01, maxY + 0.01, maxZ + 0.01);
+        mWorldBounds = new AABB(minX - 0.01, minY - 0.01, minZ - 0.01, maxX + 0.01, maxY + 0.01, maxZ + 0.01);
     }
 
     Matrix4f localTransform() {

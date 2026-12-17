@@ -29,13 +29,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ImageCache {
@@ -49,56 +43,30 @@ public final class ImageCache {
     private static final CacheConfig CONFIG =
             CacheConfig.custom().setMaxObjectSize(MAX_CACHE_OBJECT_SIZE).setSharedCache(false).build();
     private static final String DEFAULT_REFERER = "https://github.com/AIDA64S/Slideshow";
-    private static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.11 (KHTML, " +
-            "like Gecko) Chrome/23.0.1271.95 Safari/537.11";
+    private static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.11 (KHTML, like Gecko) Chrome/23.0.1271.95 Safari/537.11";
 
     private static volatile @Nullable ImageCache sInstance;
     private static final AtomicInteger THREAD_INDEX = new AtomicInteger();
+    private static final AtomicInteger CACHE_THREAD_INDEX = new AtomicInteger();
     private static volatile @Nullable String sAcceptHeader;
 
-    private static final class Backend {
-        final Object lock = new Object();
-        final Path dir;
-        final CacheStorage storage;
-        @Nullable
-        CloseableHttpClient client;
-        @Nullable
-        HttpHost proxy;
-        final List<CloseableHttpClient> retiredClients = new ArrayList<>();
-        final IdentityHashMap<CloseableHttpClient, Integer> activeClients = new IdentityHashMap<>();
-
-        Backend(Path dir, CacheStorage storage) {
-            this.dir = dir;
-            this.storage = storage;
-        }
-    }
-
-    private static final class ClientLease implements AutoCloseable {
-        private final Backend backend;
-        private final CloseableHttpClient client;
-        private boolean closed;
-
-        ClientLease(Backend backend, CloseableHttpClient client) {
-            this.backend = backend;
-            this.client = client;
-        }
-
-        CloseableHttpClient client() {
-            return this.client;
-        }
-
-        @Override
-        public void close() {
-            if (this.closed) {
-                return;
-            }
-            this.closed = true;
-            releaseClient(this.backend, this.client);
-        }
-    }
-
     private final ExecutorService ioExecutor;
+    private final ExecutorService cacheExecutor;
     private final CompletableFuture<Backend> backendFuture;
+
+    private ImageCache(Path dir) {
+        this.ioExecutor = Executors.newFixedThreadPool(IO_THREADS, runnable -> {
+            Thread thread = new Thread(runnable, "SlideShow-IO-" + THREAD_INDEX.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        });
+        this.cacheExecutor = Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "SlideShow-Cache-" + CACHE_THREAD_INDEX.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        });
+        this.backendFuture = CompletableFuture.supplyAsync(() -> createBackend(dir), this.ioExecutor);
+    }
 
     public static ImageCache getInstance() {
         ImageCache result = sInstance;
@@ -121,22 +89,13 @@ public final class ImageCache {
         }
     }
 
-    private ImageCache(Path dir) {
-        this.ioExecutor = Executors.newFixedThreadPool(IO_THREADS, runnable -> {
-            Thread thread = new Thread(runnable, "SlideShow-IO-" + THREAD_INDEX.incrementAndGet());
-            thread.setDaemon(true);
-            return thread;
-        });
-        this.backendFuture = CompletableFuture.supplyAsync(() -> createBackend(dir), this.ioExecutor);
-    }
-
     private Backend createBackend(Path dir) {
         try {
             Files.createDirectories(dir);
         } catch (IOException e) {
             throw new CompletionException(e);
         }
-        return new Backend(dir, new CacheStorage(dir, this.ioExecutor, MAX_CACHE_SIZE));
+        return new Backend(dir, new CacheStorage(dir, this.cacheExecutor, MAX_CACHE_SIZE));
     }
 
     private ClientLease clientFor(Backend backend) throws IOException {
@@ -270,18 +229,22 @@ public final class ImageCache {
 
     private void close() {
         CountDownLatch closed = new CountDownLatch(1);
+        Runnable shutdownExecutors = () -> {
+            this.ioExecutor.shutdown();
+            this.cacheExecutor.shutdown();
+            closed.countDown();
+        };
         if (this.backendFuture.isDone()) {
             final Backend backend = this.backendFuture.isCompletedExceptionally()
                     ? null : this.backendFuture.join();
             try {
-                this.ioExecutor.execute(() -> {
+                this.cacheExecutor.execute(() -> {
                     try {
                         if (backend != null) {
                             closeBackend(backend);
                         }
                     } finally {
-                        this.ioExecutor.shutdown();
-                        closed.countDown();
+                        shutdownExecutors.run();
                     }
                 });
             } catch (RejectedExecutionException e) {
@@ -290,32 +253,29 @@ public final class ImageCache {
                         closeBackend(backend);
                     }
                 } finally {
-                    this.ioExecutor.shutdown();
-                    closed.countDown();
+                    shutdownExecutors.run();
                 }
             }
         } else {
             boolean scheduled = false;
             try {
-                this.backendFuture.whenCompleteAsync((backend, _) -> {
+                this.backendFuture.whenCompleteAsync((backend, error) -> {
                     try {
-                        if (backend != null) {
+                        if (error == null && backend != null) {
                             closeBackend(backend);
                         }
                     } finally {
-                        this.ioExecutor.shutdown();
-                        closed.countDown();
+                        shutdownExecutors.run();
                     }
-                }, this.ioExecutor).exceptionally(_ -> {
-                    closed.countDown();
+                }, this.cacheExecutor).exceptionally(_ -> {
+                    shutdownExecutors.run();
                     return null;
                 });
                 scheduled = true;
             } catch (RejectedExecutionException ignored) {
             }
             if (!scheduled) {
-                this.ioExecutor.shutdown();
-                closed.countDown();
+                shutdownExecutors.run();
             }
         }
         try {
@@ -339,6 +299,47 @@ public final class ImageCache {
             }
             backend.retiredClients.clear();
             backend.activeClients.clear();
+        }
+    }
+
+    private static final class Backend {
+        final Object lock = new Object();
+        final Path dir;
+        final CacheStorage storage;
+        @Nullable
+        CloseableHttpClient client;
+        @Nullable
+        HttpHost proxy;
+        final List<CloseableHttpClient> retiredClients = new ArrayList<>();
+        final IdentityHashMap<CloseableHttpClient, Integer> activeClients = new IdentityHashMap<>();
+
+        Backend(Path dir, CacheStorage storage) {
+            this.dir = dir;
+            this.storage = storage;
+        }
+    }
+
+    private static final class ClientLease implements AutoCloseable {
+        private final Backend backend;
+        private final CloseableHttpClient client;
+        private boolean closed;
+
+        ClientLease(Backend backend, CloseableHttpClient client) {
+            this.backend = backend;
+            this.client = client;
+        }
+
+        CloseableHttpClient client() {
+            return this.client;
+        }
+
+        @Override
+        public void close() {
+            if (this.closed) {
+                return;
+            }
+            this.closed = true;
+            releaseClient(this.backend, this.client);
         }
     }
 }

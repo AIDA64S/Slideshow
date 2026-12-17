@@ -19,7 +19,6 @@ import static net.minecraft.world.level.block.state.properties.BlockStatePropert
 
 @NullMarked
 public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEntity, ProjectorRenderState> {
-
     public ProjectorRenderer() {
     }
 
@@ -29,59 +28,51 @@ public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlo
     }
 
     @Override
-    public void extractRenderState(ProjectorBlockEntity blockEntity, ProjectorRenderState state, float partialTick,
-                                   Vec3 cameraPos, ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay) {
+    public void extractRenderState(ProjectorBlockEntity blockEntity, ProjectorRenderState state, float partialTick, Vec3 cameraPos, ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay) {
         BlockEntityRenderer.super.extractRenderState(blockEntity, state, partialTick, cameraPos, crumblingOverlay);
 
         BlockState blockState = blockEntity.getBlockState();
         ProjectorBlockEntity.ProjectorBlockEntityData data = blockEntity.getProjectorBlockEntityData();
-        int color = data.getColor();
+        int color = data.color();
         boolean isPowered = blockState.getValue(POWERED);
         boolean isTransparent = (color & 0xFF000000) == 0;
-        Slide slide = isPowered || isTransparent ? null : SlideState.getSlide(data.getLocation());
-
+        Slide slide = isPowered || isTransparent ? null : SlideState.getSlide(data.location());
         if (slide == null) {
             state.active = false;
             state.slide = null;
             return;
         }
-
         ProjectorBlock.InternalRotation rotation = blockState.getValue(ProjectorBlock.ROTATION);
         boolean flipped = rotation.isFlipped();
-        boolean doubleSided = data.isDoubleSided();
+        boolean doubleSided = data.doubleSided();
 
         state.active = true;
         state.slide = slide;
-        state.width = data.getWidth();
-        state.height = data.getHeight();
+        state.width = data.width();
+        state.height = data.height();
         state.color = color;
         state.front = flipped || doubleSided;
         state.back = !flipped || doubleSided;
         state.facing = blockState.getValue(BlockStateProperties.FACING);
         state.rotation = rotation;
-        state.offsetX = data.getOffsetX();
-        state.offsetY = data.getOffsetY();
-        state.offsetZ = data.getOffsetZ();
+        state.offsetX = data.offsetX();
+        state.offsetY = data.offsetY();
+        state.offsetZ = data.offsetZ();
         state.partialTick = partialTick;
+        state.updateTransform(state.blockPos);
     }
 
     @Override
-    public void submit(ProjectorRenderState state, PoseStack poseStack, SubmitNodeCollector collector,
-                       CameraRenderState camera) {
+    public void submit(ProjectorRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         if (!state.active || state.slide == null) {
             return;
         }
-
-        state.updateTransform(state.blockPos);
         if (camera.isFrustumCaptured && !camera.cullFrustum.isVisible(state.worldBounds())) {
             return;
         }
-
         poseStack.pushPose();
         poseStack.mulPose(state.localTransform());
-        state.slide.submit(poseStack, collector, state.width, state.height, state.color,
-                state.front, state.back, state.rotation.isFlipped(),
-                SlideState.getAnimationTick(), state.partialTick);
+        state.slide.submit(poseStack, collector, state.width, state.height, state.color, state.front, state.back, state.rotation.isFlipped(), SlideState.getAnimationTick(), state.partialTick);
         poseStack.popPose();
     }
 

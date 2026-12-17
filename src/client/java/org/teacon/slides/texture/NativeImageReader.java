@@ -4,10 +4,6 @@ import com.mojang.blaze3d.platform.NativeImage;
 
 import java.io.IOException;
 
-/**
- * Wraps {@link NativeImage#read(byte[])} so the Slideshow mixin only skips
- * PNG header validation for slideshow image decoding, not globally.
- */
 public final class NativeImageReader {
     private static final ThreadLocal<Boolean> SKIP_PNG_HEADER_VALIDATION =
             ThreadLocal.withInitial(() -> Boolean.FALSE);

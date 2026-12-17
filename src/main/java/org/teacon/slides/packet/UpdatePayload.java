@@ -12,6 +12,7 @@ import org.teacon.slides.projector.ProjectorBlock;
 import org.teacon.slides.projector.ProjectorBlockEntity;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 public class UpdatePayload implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<UpdatePayload> UPDATE_CHANNEL = new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Slideshow.ID, "update"));
@@ -19,47 +20,66 @@ public class UpdatePayload implements CustomPacketPayload {
     public static final StreamCodec<FriendlyByteBuf, UpdatePayload> UPDATE = StreamCodec.of((buf, data) -> data.writeToBuf(buf), UpdatePayload::new);
 
     private final BlockPos blockPos;
-    private final ProjectorBlockEntity.ProjectorBlockEntityData data;
-    private final ProjectorBlock.InternalRotation rotation;
+    private final @Nullable ProjectorBlockEntity.ProjectorBlockEntityData data;
+    private final @Nullable ProjectorBlock.InternalRotation rotation;
 
-    public UpdatePayload(BlockPos blockPos, ProjectorBlockEntity.ProjectorBlockEntityData data, ProjectorBlock.InternalRotation rotation) {
+    public UpdatePayload(BlockPos blockPos, @Nullable ProjectorBlockEntity.ProjectorBlockEntityData data,
+                         @Nullable ProjectorBlock.InternalRotation rotation) {
         this.blockPos = blockPos;
         this.data = data;
         this.rotation = rotation;
     }
 
     public UpdatePayload(FriendlyByteBuf buf) {
-        this.data = new ProjectorBlockEntity.ProjectorBlockEntityData();
         this.blockPos = buf.readBlockPos();
-        this.data.setLocation(buf.readUtf());
-        this.data.setColor(buf.readInt());
-        this.data.setWidth(buf.readFloat());
-        this.data.setHeight(buf.readFloat());
-        this.data.setOffsetX(buf.readFloat());
-        this.data.setOffsetY(buf.readFloat());
-        this.data.setOffsetZ(buf.readFloat());
-        this.data.setDoubleSided(buf.readBoolean());
-        this.data.setKeepAspectRatio(buf.readBoolean());
-        this.rotation = Enum.valueOf(ProjectorBlock.InternalRotation.class, buf.readUtf());
+        String location = buf.readUtf();
+        int color = buf.readInt();
+        float width = buf.readFloat();
+        float height = buf.readFloat();
+        float offsetX = buf.readFloat();
+        float offsetY = buf.readFloat();
+        float offsetZ = buf.readFloat();
+        boolean doubleSided = buf.readBoolean();
+        boolean keepAspectRatio = buf.readBoolean();
+        String rotationName = buf.readUtf();
+        ProjectorBlockEntity.ProjectorBlockEntityData parsedData;
+        ProjectorBlock.InternalRotation parsedRotation;
+        try {
+            parsedData = new ProjectorBlockEntity.ProjectorBlockEntityData(location, color, width, height,
+                    offsetX, offsetY, offsetZ, doubleSided, keepAspectRatio);
+            parsedRotation = Enum.valueOf(ProjectorBlock.InternalRotation.class, rotationName);
+        } catch (IllegalArgumentException ignored) {
+            parsedData = null;
+            parsedRotation = null;
+        }
+        this.data = parsedData;
+        this.rotation = parsedRotation;
     }
 
     public void writeToBuf(FriendlyByteBuf buf) {
+        ProjectorBlockEntity.ProjectorBlockEntityData data = this.data;
+        ProjectorBlock.InternalRotation rotation = this.rotation;
+        if (data == null || rotation == null) {
+            throw new IllegalStateException("Cannot encode invalid projector update");
+        }
         buf.writeBlockPos(this.blockPos);
-        buf.writeUtf(this.data.getLocation());
-        buf.writeInt(this.data.getColor());
-        buf.writeFloat(this.data.getWidth());
-        buf.writeFloat(this.data.getHeight());
-        buf.writeFloat(this.data.getOffsetX());
-        buf.writeFloat(this.data.getOffsetY());
-        buf.writeFloat(this.data.getOffsetZ());
-        buf.writeBoolean(this.data.isDoubleSided());
-        buf.writeBoolean(this.data.isKeepAspectRatio());
-        buf.writeUtf(this.rotation.name());
+        buf.writeUtf(data.location());
+        buf.writeInt(data.color());
+        buf.writeFloat(data.width());
+        buf.writeFloat(data.height());
+        buf.writeFloat(data.offsetX());
+        buf.writeFloat(data.offsetY());
+        buf.writeFloat(data.offsetZ());
+        buf.writeBoolean(data.doubleSided());
+        buf.writeBoolean(data.keepAspectRatio());
+        buf.writeUtf(rotation.name());
     }
 
     @SuppressWarnings("resource")
     public void handle(ServerPlayer player) {
-        if (!isValidData(this.data)) {
+        ProjectorBlockEntity.ProjectorBlockEntityData data = this.data;
+        ProjectorBlock.InternalRotation rotation = this.rotation;
+        if (data == null || rotation == null) {
             Slideshow.LOGGER.debug("Ignoring invalid projector update from {}", player.getName().getString());
             return;
         }
@@ -69,18 +89,9 @@ public class UpdatePayload implements CustomPacketPayload {
         if (player.level().isLoaded(this.blockPos)) {
             BlockEntity blockEntity = player.level().getBlockEntity(this.blockPos);
             if (blockEntity instanceof ProjectorBlockEntity projectorBlockEntity) {
-                projectorBlockEntity.setProjectorBlockEntityData(this.data, this.rotation);
+                projectorBlockEntity.setServerData(data, rotation);
             }
         }
-    }
-
-    private static boolean isValidData(ProjectorBlockEntity.ProjectorBlockEntityData data) {
-        return ProjectorBlockEntity.ProjectorBlockEntityData.isValidLocation(data.getLocation())
-                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidDimension(data.getWidth())
-                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidDimension(data.getHeight())
-                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidOffset(data.getOffsetX())
-                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidOffset(data.getOffsetY())
-                && ProjectorBlockEntity.ProjectorBlockEntityData.isValidOffset(data.getOffsetZ());
     }
 
     @Nonnull

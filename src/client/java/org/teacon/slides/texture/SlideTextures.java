@@ -19,10 +19,6 @@ import org.teacon.slides.Slideshow;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Shared helpers for GPU-backed slide textures.
- * All methods must be called on the render thread.
- */
 final class SlideTextures {
     private static final AtomicInteger NEXT_ID = new AtomicInteger();
 
@@ -33,10 +29,9 @@ final class SlideTextures {
         return Identifier.fromNamespaceAndPath(Slideshow.ID, "dynamic/slide_" + NEXT_ID.getAndIncrement());
     }
 
-    static GpuSampler createSampler(FilterMode magFilter, boolean mipmaps) {
-        // Arguments: addressU, addressV, minFilter, magFilter, useMipmaps
+    static GpuSampler createSampler(boolean mipmaps) {
         return RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
-                FilterMode.LINEAR, magFilter, mipmaps);
+                FilterMode.LINEAR, FilterMode.NEAREST, mipmaps);
     }
 
     static GpuTexture createTexture(String label, int width, int height) {
@@ -56,8 +51,7 @@ final class SlideTextures {
     static RenderType register(Identifier identifier, TextureResources resources) {
         TextureManager textureManager = Minecraft.getInstance().getTextureManager();
         textureManager.registerProvider(identifier, new ExternalTextureProvider(resources));
-        // Build the RenderType directly from vanilla pipelines instead of RenderTypes.entityTranslucentCull,
-        // because its memoize cache keyed by identifier would retain an entry for every dynamic slide forever.
+
         RenderSetup setup = RenderSetup.builder(stage -> RenderPipelines.entity(
                         new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.TRANSLUCENT_CULL, stage)))
                 .withTexture("Sampler0", identifier)
@@ -71,7 +65,6 @@ final class SlideTextures {
     }
 
     static RenderType opaqueRenderType(Identifier identifier) {
-        // The texture is fully opaque, so the solid entity pipeline avoids alpha-cutout work.
         RenderSetup setup = RenderSetup.nonOitBuilder(RenderPipelines.entity(
                         new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.SOLID, null)))
                 .withTexture("Sampler0", identifier)

@@ -19,60 +19,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class SlideState {
-    private static final AtomicReference<ConcurrentHashMap<String, SlideState>> sCache;
-
-    static {
-        sCache = new AtomicReference<>(new ConcurrentHashMap<>());
-    }
-
+    private static final AtomicReference<ConcurrentHashMap<String, SlideState>> sCache =
+            new AtomicReference<>(new ConcurrentHashMap<>());
     private static long animationTick = 0L;
-
     private static final int RECYCLE_SECONDS = 120;
     private static final int RETRY_INTERVAL_SECONDS = 30;
-
-    public static void tick(Minecraft minecraft) {
-        if (!minecraft.isPaused() && ++animationTick % 20 == 0) {
-            ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
-            if (!map.isEmpty()) {
-                map.entrySet().removeIf(entry -> entry.getValue().update());
-            }
-        }
-    }
-
-    public static void onPlayerLeft() {
-        Minecraft.getInstance().execute(() -> {
-            ConcurrentHashMap<String, SlideState> map = sCache.getAndSet(new ConcurrentHashMap<>());
-            map.values().forEach(s -> {
-                s.cancelLoading();
-                s.mSlide.close();
-            });
-            Slideshow.LOGGER.debug("Release {} slide images", map.size());
-            map.clear();
-        });
-    }
-
-    public static long getAnimationTick() {
-        return animationTick;
-    }
-
-    public static Slide getSlide(@Nonnull String location) {
-        if (location.isEmpty()) {
-            return null;
-        }
-        ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
-        SlideState state = map.get(location);
-        if (state == null) {
-            state = map.computeIfAbsent(location, SlideState::new);
-        }
-        return state.getWithUpdate();
-    }
-
-
     private Slide mSlide;
     private State mState;
     private final AtomicReference<CompletableFuture<TextureProvider>> mPendingTexture = new AtomicReference<>();
     private volatile boolean mCancelled;
-
     private int mCounter;
 
     private SlideState(String location) {
@@ -120,6 +75,56 @@ public final class SlideState {
         }
     }
 
+    public static void tick(Minecraft minecraft) {
+        if (!minecraft.isPaused() && ++animationTick % 20 == 0) {
+            ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
+            if (!map.isEmpty()) {
+                map.entrySet().removeIf(entry -> entry.getValue().update());
+            }
+        }
+    }
+
+    public static void onPlayerLeft() {
+        Minecraft.getInstance().execute(() -> {
+            ConcurrentHashMap<String, SlideState> map = sCache.getAndSet(new ConcurrentHashMap<>());
+            map.values().forEach(s -> {
+                s.cancelLoading();
+                s.mSlide.close();
+            });
+            Slideshow.LOGGER.debug("Release {} slide images", map.size());
+            map.clear();
+        });
+    }
+
+    public static long getAnimationTick() {
+        return animationTick;
+    }
+
+    public static Slide getSlide(@Nonnull String location) {
+        if (location.isEmpty()) {
+            return null;
+        }
+        ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
+        SlideState state = map.get(location);
+        if (state == null) {
+            state = map.computeIfAbsent(location, SlideState::new);
+        }
+        return state.getWithUpdate();
+    }
+
+    @Nullable
+    public static URI createURI(@Nonnull String location) {
+        if (!ProjectorBlockEntity.ProjectorBlockEntityData.isValidLocation(location)
+                || location.isEmpty()) {
+            return null;
+        }
+        try {
+            return URI.create(location);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private void cancelLoading() {
         mCancelled = true;
         mState = State.CLOSED;
@@ -147,25 +152,13 @@ public final class SlideState {
                     assert mSlide == IconSlide.DEFAULT_LOADING;
                     cancelLoading();
                 } else {
+                    assert mState == State.FAILED || mState == State.CLOSED;
                     assert mState != State.FAILED || mSlide instanceof IconSlide;
                 }
             });
             return true;
         }
         return false;
-    }
-
-    @Nullable
-    public static URI createURI(@Nonnull String location) {
-        if (!ProjectorBlockEntity.ProjectorBlockEntityData.isValidLocation(location)
-                || location.isEmpty()) {
-            return null;
-        }
-        try {
-            return URI.create(location);
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     public enum State {

@@ -27,10 +27,6 @@ final class CacheResourceFactory implements ResourceFactory {
     private static final String TEMP_PREFIX = "slideshow-";
     private static final int BUFFER_SIZE = 8192;
     private static final int WEBP_HEADER_SIZE = 12;
-
-    private record BodyInfo(String hash, long length, boolean limitReached) {
-    }
-
     private final Path parentPath;
 
     CacheResourceFactory(Path parentPath) {
@@ -171,5 +167,8 @@ final class CacheResourceFactory implements ResourceFactory {
             Slideshow.LOGGER.debug("Failed to detect image format for cache file.", e);
             return null;
         }
+    }
+
+    private record BodyInfo(String hash, long length, boolean limitReached) {
     }
 }

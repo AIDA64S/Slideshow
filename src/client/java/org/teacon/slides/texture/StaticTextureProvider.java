@@ -4,7 +4,6 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.GpuDevice;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -36,17 +35,9 @@ public final class StaticTextureProvider implements TextureProvider {
         this.mOpaqueRenderType = uploaded.opaqueRenderType();
     }
 
-    /**
-     * Uploads an already-decoded static image (including its CPU-generated mip levels) on the render thread.
-     * The caller keeps ownership of {@code mipmaps} and must close them after this method returns.
-     */
     static StaticTextureProvider createUploaded(Identifier identifier, int width, int height,
                                                 NativeImage[] mipmaps, boolean opaque) {
         return new StaticTextureProvider(identifier, uploadMipmaps(identifier, width, height, mipmaps, opaque));
-    }
-
-    private record UploadedTexture(int width, int height, TextureResources resources,
-                                   RenderType renderType, RenderType opaqueRenderType) {
     }
 
     private static UploadedTexture uploadMipmaps(Identifier identifier, int width, int height,
@@ -59,7 +50,7 @@ public final class StaticTextureProvider implements TextureProvider {
             GpuDevice device = RenderSystem.getDevice();
             texture = SlideTextures.createTexture("Slideshow " + identifier, width, height, mipmaps.length, usage);
             view = device.createTextureView(texture);
-            GpuSampler sampler = SlideTextures.createSampler(FilterMode.NEAREST, true);
+            GpuSampler sampler = SlideTextures.createSampler(true);
             resources = new TextureResources(texture, view, sampler);
             CommandEncoder encoder = device.createCommandEncoder();
             for (int level = 0; level < mipmaps.length; ++level) {
@@ -142,5 +133,9 @@ public final class StaticTextureProvider implements TextureProvider {
             SlideTextures.release(this.mIdentifier, this.mResources);
             this.mResources = null;
         }
+    }
+
+    private record UploadedTexture(int width, int height, TextureResources resources,
+                                   RenderType renderType, RenderType opaqueRenderType) {
     }
 }

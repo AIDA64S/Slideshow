@@ -34,7 +34,6 @@ import org.teacon.slides.renderer.SlideState;
 import org.teacon.slides.slide.Slide;
 
 import javax.annotation.Nonnull;
-import java.util.Objects;
 
 public final class ProjectorScreen extends AbstractContainerScreen<ProjectorContainerMenu> {
     private static final Identifier GUI_TEXTURE = Identifier.fromNamespaceAndPath(Slideshow.ID, "textures/gui/projector.png");
@@ -93,6 +92,7 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
     private boolean mKeepAspectRatio;
     private SyncAspectRatio mSyncAspectRatio;
     private ProjectorBlock.InternalRotation mRotation;
+    private final ProjectorBlock.InternalRotation mInitialRotation;
 
     private boolean mInvalidColor;
     private boolean mInvalidWidth;
@@ -100,7 +100,7 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
     private boolean mInvalidOffsetX;
     private boolean mInvalidOffsetY;
     private boolean mInvalidOffsetZ;
-    private boolean mSuppressDimensionResponder;
+    private boolean mSuppressResponders;
     private ImageUrlStatus mImageUrlStatus;
 
     private final BlockPos blockPos;
@@ -115,18 +115,20 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         }
         BlockEntity blockEntity = level.getBlockEntity(blockPos);
         if (blockEntity instanceof ProjectorBlockEntity projectorBlockEntity) {
-            this.data = projectorBlockEntity.getProjectorBlockEntityData().copy();
-            this.mImgUrl = this.data.getLocation();
-            this.mImageColor = this.data.getColor();
-            this.mImageSize = new Vector2f(this.data.getWidth(), this.data.getHeight());
-            this.mImageOffset = new Vector3f(this.data.getOffsetX(), this.data.getOffsetY(), this.data.getOffsetZ());
-            this.mDoubleSided = this.data.isDoubleSided();
-            this.mKeepAspectRatio = this.data.isKeepAspectRatio();
+            this.data = projectorBlockEntity.getProjectorBlockEntityData();
+            this.mImgUrl = this.data.location();
+            this.mImageColor = this.data.color();
+            this.mImageSize = new Vector2f(this.data.width(), this.data.height());
+            this.mImageOffset = new Vector3f(this.data.offsetX(), this.data.offsetY(), this.data.offsetZ());
+            this.mDoubleSided = this.data.doubleSided();
+            this.mKeepAspectRatio = this.data.keepAspectRatio();
             this.mSyncAspectRatio = this.mKeepAspectRatio ? SyncAspectRatio.SYNC_WIDTH_WITH_HEIGHT : SyncAspectRatio.SYNCED;
             this.mRotation = projectorBlockEntity.getBlockState().getValue(ProjectorBlock.ROTATION);
+            this.mInitialRotation = this.mRotation;
             this.mImageUrlStatus = getUrlStatus(this.mImgUrl);
         } else {
             this.data = null;
+            this.mInitialRotation = ProjectorBlock.InternalRotation.NONE;
         }
     }
 
@@ -137,11 +139,15 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
             return;
         }
         resetValidationState();
+        this.mSuppressResponders = true;
 
         this.mURLInput = new EditBox(this.font, this.leftPos + 30, this.topPos + 29, 136, 16, URL_TEXT);
         this.mURLInput.setMaxLength(URL_MAX_LENGTH);
         this.mURLInput.setValue(this.mImgUrl);
         this.mURLInput.setResponder(text -> {
+            if (this.mSuppressResponders) {
+                return;
+            }
             this.mImgUrl = text;
             this.mImageUrlStatus = getUrlStatus(text);
             this.mURLInput.setTextColor(urlStatusColor(this.mImageUrlStatus));
@@ -162,6 +168,9 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         this.mColorInput.setMaxLength(COLOR_MAX_LENGTH);
         this.mColorInput.setValue(String.format("%08X", this.mImageColor));
         this.mColorInput.setResponder(text -> {
+            if (this.mSuppressResponders) {
+                return;
+            }
             try {
                 if (text.length() != COLOR_MAX_LENGTH) {
                     throw new NumberFormatException("Incomplete color: " + text);
@@ -179,7 +188,7 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         this.mWidthInput = new EditBox(this.font, this.leftPos + 30, this.topPos + 51, 46, 16, WIDTH_TEXT);
         this.mWidthInput.setValue(toOptionalSignedString(this.mImageSize.x));
         this.mWidthInput.setResponder(text -> {
-            if (this.mSuppressDimensionResponder) {
+            if (this.mSuppressResponders) {
                 return;
             }
             try {
@@ -200,7 +209,7 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         this.mHeightInput = new EditBox(this.font, this.leftPos + 100, this.topPos + 51, 46, 16, HEIGHT_TEXT);
         this.mHeightInput.setValue(toOptionalSignedString(this.mImageSize.y));
         this.mHeightInput.setResponder(text -> {
-            if (this.mSuppressDimensionResponder) {
+            if (this.mSuppressResponders) {
                 return;
             }
             try {
@@ -221,6 +230,9 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         this.mOffsetXInput = new EditBox(this.font, this.leftPos + 30, this.topPos + 103, 29, 16, OFFSET_X_TEXT);
         this.mOffsetXInput.setValue(toSignedString(this.mImageOffset.x));
         this.mOffsetXInput.setResponder(text -> {
+            if (this.mSuppressResponders) {
+                return;
+            }
             try {
                 this.mImageOffset = new Vector3f(parseFiniteOffset(text), this.mImageOffset.y(), this.mImageOffset.z());
                 this.mInvalidOffsetX = false;
@@ -235,6 +247,9 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         this.mOffsetYInput = new EditBox(this.font, this.leftPos + 84, this.topPos + 103, 29, 16, OFFSET_Y_TEXT);
         this.mOffsetYInput.setValue(toSignedString(this.mImageOffset.y));
         this.mOffsetYInput.setResponder(text -> {
+            if (this.mSuppressResponders) {
+                return;
+            }
             try {
                 this.mImageOffset = new Vector3f(this.mImageOffset.x(), parseFiniteOffset(text), this.mImageOffset.z());
                 this.mInvalidOffsetY = false;
@@ -249,6 +264,9 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         this.mOffsetZInput = new EditBox(this.font, this.leftPos + 138, this.topPos + 103, 29, 16, OFFSET_Z_TEXT);
         this.mOffsetZInput.setValue(toSignedString(this.mImageOffset.z));
         this.mOffsetZInput.setResponder(text -> {
+            if (this.mSuppressResponders) {
+                return;
+            }
             try {
                 this.mImageOffset = new Vector3f(this.mImageOffset.x(), this.mImageOffset.y(), parseFiniteOffset(text));
                 this.mInvalidOffsetZ = false;
@@ -302,6 +320,7 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
         this.mKeepAspectUnchecked.setVisible(!this.mKeepAspectRatio);
         addRenderableWidget(this.mKeepAspectUnchecked);
 
+        this.mSuppressResponders = false;
         setInitialFocus(this.mURLInput);
     }
 
@@ -347,7 +366,9 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
     @Override
     public boolean keyPressed(@Nonnull KeyEvent event) {
         if (this.data != null && event.isEscape()) {
-            Objects.requireNonNull(Objects.requireNonNull(minecraft).player).closeContainer();
+            if (minecraft.player != null) {
+                minecraft.player.closeContainer();
+            }
             return true;
         }
         return super.keyPressed(event);
@@ -424,35 +445,27 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
     public void removed() {
         super.removed();
         if (this.data != null) {
-            ProjectorBlockEntity.ProjectorBlockEntityData networkData = this.data.copy();
+            String location = this.data.location();
             if (this.mImageUrlStatus == ImageUrlStatus.NORMAL) {
-                networkData.setLocation(this.mImgUrl);
+                location = this.mImgUrl;
             } else if (this.mImageUrlStatus == ImageUrlStatus.EMPTY) {
-                networkData.setLocation("");
+                location = "";
             }
-            if (!this.mInvalidColor) {
-                networkData.setColor(this.mImageColor);
+            int color = this.mInvalidColor ? this.data.color() : this.mImageColor;
+            float width = this.mInvalidWidth ? this.data.width() : this.mImageSize.x();
+            float height = this.mInvalidHeight ? this.data.height() : this.mImageSize.y();
+            float offsetX = this.mInvalidOffsetX ? this.data.offsetX() : this.mImageOffset.x();
+            float offsetY = this.mInvalidOffsetY ? this.data.offsetY() : this.mImageOffset.y();
+            float offsetZ = this.mInvalidOffsetZ ? this.data.offsetZ() : this.mImageOffset.z();
+            ProjectorBlockEntity.ProjectorBlockEntityData networkData =
+                    new ProjectorBlockEntity.ProjectorBlockEntityData(location, color, width, height,
+                            offsetX, offsetY, offsetZ, this.mDoubleSided, this.mKeepAspectRatio);
+            if (networkData.equals(this.data) && this.mRotation == this.mInitialRotation) {
+                return;
             }
-            if (!this.mInvalidWidth) {
-                networkData.setWidth(this.mImageSize.x());
-            }
-            if (!this.mInvalidHeight) {
-                networkData.setHeight(this.mImageSize.y());
-            }
-            if (!this.mInvalidOffsetX) {
-                networkData.setOffsetX(this.mImageOffset.x());
-            }
-            if (!this.mInvalidOffsetY) {
-                networkData.setOffsetY(this.mImageOffset.y());
-            }
-            if (!this.mInvalidOffsetZ) {
-                networkData.setOffsetZ(this.mImageOffset.z());
-            }
-            networkData.setDoubleSided(this.mDoubleSided);
-            networkData.setKeepAspectRatio(this.mKeepAspectRatio);
             Level level = Minecraft.getInstance().level;
             if (level != null && level.getBlockEntity(this.blockPos) instanceof ProjectorBlockEntity blockEntity) {
-                blockEntity.setProjectorBlockEntityData(networkData);
+                blockEntity.setClientData(networkData);
                 BlockState blockState = blockEntity.getBlockState().setValue(ProjectorBlock.ROTATION, mRotation);
                 level.setBlock(this.blockPos, blockState, ProjectorBlock.UPDATE_NONE);
             }
@@ -463,12 +476,12 @@ public final class ProjectorScreen extends AbstractContainerScreen<ProjectorCont
     }
 
     private void setDimensionInputValue(EditBox input, float value) {
-        boolean previous = this.mSuppressDimensionResponder;
-        this.mSuppressDimensionResponder = true;
+        boolean previous = this.mSuppressResponders;
+        this.mSuppressResponders = true;
         try {
             input.setValue(toOptionalSignedString(value));
         } finally {
-            this.mSuppressDimensionResponder = previous;
+            this.mSuppressResponders = previous;
         }
     }
 

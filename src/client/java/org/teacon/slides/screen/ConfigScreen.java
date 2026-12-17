@@ -9,13 +9,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.teacon.slides.config.Config;
 import org.teacon.slides.texture.SlideDecodeService;
 
-import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 public final class ConfigScreen extends Screen {
-    private final Screen parent;
-
     private static final int SQUARE_SIZE = 20;
     private static final int TEXT_HEIGHT = 8;
     private static final int TEXT_PADDING = 6;
@@ -38,6 +34,7 @@ public final class ConfigScreen extends Screen {
     private static final Component CONFIG_ASYNC_MEMORY = Component.translatable("gui.slide_show.config.async_decode_memory");
     private static final Component CONFIG_MAX_TEXTURE_SIZE = Component.translatable("gui.slide_show.config.max_texture_size");
 
+    private final Screen parent;
     private boolean proxySwitch;
     private String host;
     private int port;
@@ -50,13 +47,14 @@ public final class ConfigScreen extends Screen {
     public ConfigScreen(Screen parent) {
         super(Component.literal(""));
         this.parent = parent;
-        this.proxySwitch = Config.isProxySwitch();
-        this.host = Config.getHost();
-        this.port = Config.getPort();
-        this.viewDistance = Config.getViewDistance();
-        this.asyncDecodeThreads = Config.getAsyncDecodeThreads();
-        this.asyncDecodeMemoryMB = Config.getAsyncDecodeMemoryMB();
-        this.maxTextureSize = Config.getMaxTextureSize();
+        Config.Values values = Config.values();
+        this.proxySwitch = values.proxySwitch();
+        this.host = values.host();
+        this.port = values.port();
+        this.viewDistance = values.viewDistance();
+        this.asyncDecodeThreads = values.asyncDecodeThreads();
+        this.asyncDecodeMemoryMB = values.asyncDecodeMemoryMB();
+        this.maxTextureSize = values.maxTextureSize();
         this.isChanged = false;
     }
 
@@ -66,8 +64,7 @@ public final class ConfigScreen extends Screen {
 
     @Override
     protected void init() {
-        addRenderableWidget(createToggleButton(1, () -> this.proxySwitch, value -> this.proxySwitch = value,
-                PROXY_SWITCH_ON, PROXY_SWITCH_OFF));
+        addRenderableWidget(createToggleButton());
         addRenderableWidget(createHostField());
         addRenderableWidget(createIntegerField(3, CONFIG_PORT, this.port, "8080", MAX_PORT_LENGTH,
                 Config.MIN_PORT, Config.MAX_PORT, value -> this.port = value));
@@ -83,14 +80,12 @@ public final class ConfigScreen extends Screen {
                 Config.MIN_MAX_TEXTURE_SIZE, Config.MAX_MAX_TEXTURE_SIZE, value -> this.maxTextureSize = value));
     }
 
-    private Button createToggleButton(int row, BooleanSupplier getter, Consumer<Boolean> setter,
-                                      Component onText, Component offText) {
-        return Button.builder(getter.getAsBoolean() ? onText : offText, button -> {
-            boolean value = !getter.getAsBoolean();
-            setter.accept(value);
-            button.setMessage(value ? onText : offText);
+    private Button createToggleButton() {
+        return Button.builder(this.proxySwitch ? PROXY_SWITCH_ON : PROXY_SWITCH_OFF, button -> {
+            this.proxySwitch = !this.proxySwitch;
+            button.setMessage(this.proxySwitch ? PROXY_SWITCH_ON : PROXY_SWITCH_OFF);
             this.isChanged = true;
-        }).pos(this.width - SQUARE_SIZE - BUTTON_WIDTH, rowY(row)).size(BUTTON_WIDTH, BUTTON_HEIGHT).build();
+        }).pos(this.width - SQUARE_SIZE - BUTTON_WIDTH, rowY(1)).size(BUTTON_WIDTH, BUTTON_HEIGHT).build();
     }
 
     private EditBox createHostField() {
@@ -150,15 +145,10 @@ public final class ConfigScreen extends Screen {
     @Override
     public void onClose() {
         this.minecraft.setScreenAndShow(parent);
-        if (this.isChanged) {
-            Config.setProxySwitch(this.proxySwitch);
-            Config.setHost(this.host);
-            Config.setPort(this.port);
-            Config.setViewDistance(this.viewDistance);
-            Config.setAsyncDecodeThreads(this.asyncDecodeThreads);
-            Config.setAsyncDecodeMemoryMB(this.asyncDecodeMemoryMB);
-            Config.setMaxTextureSize(this.maxTextureSize);
-        }
-        Config.commitAsync(this.isChanged, SlideDecodeService::onConfigChanged);
+        Config.Values values = this.isChanged
+                ? new Config.Values(this.proxySwitch, this.host, this.port, this.viewDistance,
+                this.asyncDecodeThreads, this.asyncDecodeMemoryMB, this.maxTextureSize)
+                : null;
+        Config.commitAsync(this.isChanged, values, SlideDecodeService::onConfigChanged);
     }
 }

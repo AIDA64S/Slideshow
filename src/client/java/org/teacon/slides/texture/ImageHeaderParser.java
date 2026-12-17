@@ -1,9 +1,6 @@
 package org.teacon.slides.texture;
 
 final class ImageHeaderParser {
-    record Dimensions(int width, int height) {
-    }
-
     private ImageHeaderParser() {
     }
 
@@ -99,7 +96,6 @@ final class ImageHeaderParser {
         int width;
         int height;
         if (dibHeaderSize == 12) {
-            // BITMAPCOREHEADER uses 16-bit unsigned dimensions
             width = (data[18] & 0xFF) | ((data[19] & 0xFF) << 8);
             height = (data[20] & 0xFF) | ((data[21] & 0xFF) << 8);
         } else {
@@ -126,7 +122,6 @@ final class ImageHeaderParser {
         char c2 = (char) data[14];
         char c3 = (char) data[15];
         if (c0 == 'V' && c1 == 'P' && c2 == '8' && c3 == ' ') {
-            // Lossy VP8: frame tag (3 bytes), start code (3 bytes), 14-bit width/height.
             if (data.length < 30
                     || (data[20] & 0x01) != 0
                     || (data[23] & 0xFF) != 0x9D || (data[24] & 0xFF) != 0x01 || (data[25] & 0xFF) != 0x2A) {
@@ -137,7 +132,6 @@ final class ImageHeaderParser {
             return width > 0 && height > 0 ? new Dimensions(width, height) : null;
         }
         if (c0 == 'V' && c1 == 'P' && c2 == '8' && c3 == 'L') {
-            // Lossless VP8L: signature byte followed by 14-bit width-1 and height-1.
             if (data.length < 25 || (data[20] & 0xFF) != 0x2F) {
                 return null;
             }
@@ -147,13 +141,12 @@ final class ImageHeaderParser {
             return new Dimensions(width, height);
         }
         if (c0 == 'V' && c1 == 'P' && c2 == '8' && c3 == 'X') {
-            // Extended VP8X: 24-bit canvas width-1 and height-1 after flags and reserved bytes.
             if (data.length < 30) {
                 return null;
             }
             int width = 1 + ((data[24] & 0xFF) | ((data[25] & 0xFF) << 8) | ((data[26] & 0xFF) << 16));
             int height = 1 + ((data[27] & 0xFF) | ((data[28] & 0xFF) << 8) | ((data[29] & 0xFF) << 16));
-            return width > 0 && height > 0 ? new Dimensions(width, height) : null;
+            return new Dimensions(width, height);
         }
         return null;
     }
@@ -174,5 +167,8 @@ final class ImageHeaderParser {
                 | ((data[offset + 1] & 0xFF) << 8)
                 | ((data[offset + 2] & 0xFF) << 16)
                 | ((data[offset + 3] & 0xFF) << 24);
+    }
+
+    record Dimensions(int width, int height) {
     }
 }

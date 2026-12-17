@@ -25,7 +25,7 @@ public final class AnimatedTextureProvider implements TextureProvider {
     private final Object mAsyncLock = new Object();
     private final AtomicBoolean mDecodeScheduled = new AtomicBoolean();
     private final AtomicBoolean mNativeReleased = new AtomicBoolean();
-    private boolean mDecodeInFlight; // guarded by mAsyncLock
+    private boolean mDecodeInFlight;
     private volatile boolean mNextFrameReady;
     private volatile boolean mDecodeStopped;
     private volatile long mPendingDelay;
@@ -72,7 +72,6 @@ public final class AnimatedTextureProvider implements TextureProvider {
         if (!mClosed && mNextFrameReady && mFrameStartTime + mFrameDelayTime <= timeMillis) {
             boolean uploaded = true;
             try {
-                // The worker is idle while a frame is ready, and is only restarted after this upload
                 mImage.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), mResources.texture());
             } catch (Exception e) {
                 uploaded = false;

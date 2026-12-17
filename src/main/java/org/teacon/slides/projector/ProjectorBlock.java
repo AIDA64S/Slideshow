@@ -89,11 +89,17 @@ public final class ProjectorBlock extends Block implements EntityBlock {
 
     @Override
     protected BlockState mirror(BlockState state, Mirror mirror) {
+        if (mirror == Mirror.NONE) {
+            return state;
+        }
         Direction direction = state.getValue(FACING);
-        return switch (direction) {
-            case DOWN, UP -> state.setValue(ROTATION, state.getValue(ROTATION).compose(Rotation.CLOCKWISE_180));
-            default -> state.setValue(FACING, mirror.getRotation(direction).rotate(direction));
-        };
+        InternalRotation rotation = state.getValue(ROTATION);
+        if (direction.getAxis() == Direction.Axis.Y) {
+            return state.setValue(ROTATION,
+                    mirror == Mirror.LEFT_RIGHT ? rotation.mirrorZ() : rotation.mirrorX());
+        }
+        return state.setValue(FACING, mirror.mirror(direction))
+                .setValue(ROTATION, rotation.mirrorX());
     }
 
     @Override
@@ -107,11 +113,15 @@ public final class ProjectorBlock extends Block implements EntityBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState blockState, Level level, BlockPos blockPos, Player player, BlockHitResult blockHitResult) {
-        if (!level.isClientSide() && level.isLoaded(blockPos)) {
-            BlockEntity blockEntity = level.getBlockEntity(blockPos);
-            if (blockEntity instanceof ProjectorBlockEntity projectorBlockEntity) {
-                player.openMenu(projectorBlockEntity);
-                return InteractionResult.SUCCESS;
+        if (!level.isClientSide()) {
+            if (level.isLoaded(blockPos)) {
+                BlockEntity blockEntity = level.getBlockEntity(blockPos);
+                if (blockEntity instanceof ProjectorBlockEntity projectorBlockEntity) {
+                    player.openMenu(projectorBlockEntity);
+                    return InteractionResult.SUCCESS;
+                } else {
+                    return InteractionResult.FAIL;
+                }
             } else {
                 return InteractionResult.FAIL;
             }
@@ -138,7 +148,8 @@ public final class ProjectorBlock extends Block implements EntityBlock {
 
         private static final int[]
                 INV_INDICES = {0, 3, 2, 1, 4, 5, 6, 7},
-                FLIP_INDICES = {4, 7, 6, 5, 0, 3, 2, 1};
+                FLIP_INDICES = {4, 7, 6, 5, 0, 3, 2, 1},
+                MIRROR_Z_INDICES = {6, 5, 4, 7, 2, 1, 0, 3};
         private static final int[][] ROTATION_INDICES = {
                 {0, 1, 2, 3, 4, 5, 6, 7},
                 {1, 2, 3, 0, 5, 6, 7, 4},
@@ -162,6 +173,14 @@ public final class ProjectorBlock extends Block implements EntityBlock {
 
         public InternalRotation flip() {
             return VALUES[FLIP_INDICES[ordinal()]];
+        }
+
+        public InternalRotation mirrorX() {
+            return flip();
+        }
+
+        public InternalRotation mirrorZ() {
+            return VALUES[MIRROR_Z_INDICES[ordinal()]];
         }
 
         public InternalRotation invert() {

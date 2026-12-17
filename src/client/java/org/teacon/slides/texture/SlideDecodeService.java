@@ -4,7 +4,6 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.Transparency;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.device.GpuDevice;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -27,11 +26,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
-/**
- * Coordinates off-thread image decoding.
- * CPU decoding happens on a bounded worker pool, while all GPU work stays on the render thread.
- * Requests wait for the off-heap memory budget instead of falling back to render-thread decoding.
- */
 public final class SlideDecodeService {
     private static final AtomicLong RESERVED_BYTES = new AtomicLong();
     private static final AtomicInteger THREAD_INDEX = new AtomicInteger();
@@ -47,14 +41,12 @@ public final class SlideDecodeService {
     private static final ArrayDeque<DecodeRequest> PENDING = new ArrayDeque<>();
     private static final Object UPLOAD_LOCK = new Object();
     private static final ArrayDeque<PendingUpload> UPLOADS = new ArrayDeque<>();
-    private static final long UPLOAD_TIME_BUDGET_NANOS = 3_000_000L; // 3 ms per frame after the first upload
+    private static final long UPLOAD_TIME_BUDGET_NANOS = 3_000_000L;
 
     private SlideDecodeService() {
     }
 
     public static CompletableFuture<TextureProvider> createTexture(byte[] data) {
-        // Header parsing and memory estimation are deferred to the decode workers so this method
-        // never blocks the calling thread (typically the network IO pool).
         Identifier identifier = SlideTextures.nextIdentifier();
         DecodeRequest request = new DecodeRequest(data, identifier, estimateUnknownBytes(data.length));
         request.result.whenComplete((_, _) -> {
@@ -69,10 +61,6 @@ public final class SlideDecodeService {
         return request.result;
     }
 
-    /**
-     * Must be called on the render thread once per frame, after the main render pass is finished.
-     * Uploads at most one texture and then continues while the small per-frame time budget allows it.
-     */
     public static void processUploads() {
         long deadline = System.nanoTime() + UPLOAD_TIME_BUDGET_NANOS;
         while (true) {
@@ -128,6 +116,7 @@ public final class SlideDecodeService {
                 cleanupAsync(upload.staticImage::cleanup);
             }
             TextureProvider completedProvider = provider;
+
             if (!request.result.complete(completedProvider)) {
                 provider.close();
             }
@@ -232,8 +221,6 @@ public final class SlideDecodeService {
                 request.parsed = true;
                 long additional = requiredBytes - reservation.bytes();
                 if (additional > 0 && !reservation.tryGrow(additional)) {
-                    // Memory is currently held by other decodes; wait in the pending queue with
-                    // the accurate estimate instead of failing the request.
                     reservationHandled = true;
                     reservation.releaseInternal();
                     requeue(request);
@@ -334,7 +321,6 @@ public final class SlideDecodeService {
                 data = WebpToPng.webpToPng(data);
             }
             if (expected != null) {
-                // Reserve for the converted PNG size before allocating the native image.
                 growReservation(reservation,
                         estimateStaticBytes(expected.width(), expected.height(), data.length));
             }
@@ -394,7 +380,7 @@ public final class SlideDecodeService {
             texture = SlideTextures.createTexture("Slideshow GIF " + prepared.identifier,
                     prepared.width, prepared.height);
             view = device.createTextureView(texture);
-            GpuSampler sampler = SlideTextures.createSampler(FilterMode.NEAREST, false);
+            GpuSampler sampler = SlideTextures.createSampler(false);
             resources = new TextureResources(texture, view, sampler);
 
             prepared.image.writeToGpuTexture(device.createCommandEncoder(), texture);
@@ -510,8 +496,6 @@ public final class SlideDecodeService {
     }
 
     private static long estimateUnknownBytes(int dataLength) {
-        // The header has not been parsed yet: reserve the compressed data plus a minimal buffer,
-        // then grow the reservation once the worker discovers the real dimensions.
         return Math.max(0, dataLength) + 4096L;
     }
 
@@ -546,7 +530,7 @@ public final class SlideDecodeService {
         volatile boolean parsed;
         final CompletableFuture<TextureProvider> result = new CompletableFuture<>();
         volatile boolean cancelled;
-        volatile PendingUpload pendingUpload; // guarded by UPLOAD_LOCK
+        volatile PendingUpload pendingUpload;
 
         DecodeRequest(byte[] data, Identifier identifier, long reservationBytes) {
             this.data = data;
@@ -578,6 +562,7 @@ public final class SlideDecodeService {
             while (true) {
                 long used = RESERVED_BYTES.get();
                 long target = used + additional;
+
                 if (target > limit && used != bytes) {
                     return false;
                 }
@@ -668,6 +653,7 @@ public final class SlideDecodeService {
         final long firstFrameDelay;
         final MemoryReservation reservation;
         private final AtomicBoolean cleaned = new AtomicBoolean();
+
         volatile boolean transferred;
 
         PreparedGif(Identifier identifier, GIFDecoder decoder, int width, int height,

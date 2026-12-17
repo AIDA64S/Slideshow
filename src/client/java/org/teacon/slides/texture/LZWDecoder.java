@@ -21,20 +21,13 @@ package org.teacon.slides.texture;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 
-/**
- * The GIF format uses LSB first. The initial code size can vary between 2 and 8 bits, inclusive.
- */
 public final class LZWDecoder {
-
     private static final int MAX_TABLE_SIZE = 1 << 12;
 
-    // input data buffer
     private ByteBuffer mData;
 
     private int mInitCodeSize;
-    // ClearCode = (1 << L) + 0;
-    // EndOfInfo = (1 << L) + 1;
-    // NewCodeIndex = (1 << L) + 2;
+
     private int mClearCode;
     private int mEndOfInfo;
 
@@ -50,7 +43,6 @@ public final class LZWDecoder {
     private int mInData;
     private int mInBits;
 
-    // table
     private final int[] mPrefix = new int[MAX_TABLE_SIZE];
     private final byte[] mSuffix = new byte[MAX_TABLE_SIZE];
     private final byte[] mInitial = new byte[MAX_TABLE_SIZE];
@@ -60,12 +52,6 @@ public final class LZWDecoder {
     public LZWDecoder() {
     }
 
-    /**
-     * Reset the decoder with the given input data buffer.
-     *
-     * @param data the compressed data
-     * @return the string table
-     */
     public byte[] setData(ByteBuffer data, int initCodeSize) {
         mData = data;
         mBlockPos = 0;
@@ -79,11 +65,6 @@ public final class LZWDecoder {
         return mString;
     }
 
-    /**
-     * Decode next string of data, which can be accessed by {@link #setData(ByteBuffer, int)} method.
-     *
-     * @return the length of string, or -1 on EOF
-     */
     public int readString() {
         int code = getNextCode();
         if (code == mEndOfInfo) {
@@ -121,7 +102,7 @@ public final class LZWDecoder {
                 }
             }
         }
-        // reverse
+
         int c = code;
         int len = mLength[c];
         for (int i = len - 1; i >= 0; i--) {

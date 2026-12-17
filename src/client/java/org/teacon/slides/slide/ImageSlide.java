@@ -25,9 +25,7 @@ public final class ImageSlide implements Slide {
         final int blue = color & 255;
         final int alpha = color >>> 24;
         final boolean doubleSided = front && back;
-        // Keep the single-sided appearance unchanged. For double-sided rendering, the
-        // flipped rotation state reads correctly on both faces; toggling the flip must
-        // therefore mirror both faces together.
+
         final float frontU0 = doubleSided && !mirrored ? 1F : 0F;
         final float frontU1 = 1F - frontU0;
         final float backU0 = doubleSided && mirrored ? 1F : 0F;

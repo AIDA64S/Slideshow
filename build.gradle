@@ -99,7 +99,6 @@ tasks.named("assemble") {
     dependsOn tasks.named("shadowJar")
 }
 
-// configure the maven publication
 publishing {
     publications {
         create("mavenJava", MavenPublication) {

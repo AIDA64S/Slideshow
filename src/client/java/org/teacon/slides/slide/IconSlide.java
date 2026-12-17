@@ -29,22 +29,18 @@ public enum IconSlide implements Slide {
     public void submit(PoseStack poseStack, SubmitNodeCollector collector, float width, float height, int color,
                        boolean front, boolean back, boolean mirrored, long tick, float partialTick) {
         final int alpha = color >>> 24;
-        final RenderType iconType = this.iconRenderType;
-        final RenderType backgroundType = BACKGROUND_RENDER_TYPE;
         final float factor = getFactor(width, height);
         final int xSize = Math.round(width / factor);
         final int ySize = Math.round(height / factor);
 
-        // icon (19x16 texels in a 19x19 layout, centered)
         final float iconX1 = (1F - 19F / xSize) / 2F;
         final float iconZ1 = (1F - 16F / ySize) / 2F;
         final float iconX2 = 1F - iconX1;
         final float iconZ2 = 1F - iconZ1;
-        collector.submitCustomGeometry(poseStack, iconType, (pose, consumer) ->
+        collector.submitCustomGeometry(poseStack, this.iconRenderType, (pose, consumer) ->
                 addQuad(consumer, pose, iconX1, iconX2, iconZ1, iconZ2, 0F, 1F, 0F, 1F,
                         1F / 128F, alpha, front, back));
 
-        // 9-slice background border
         final float x1 = 9F / xSize;
         final float x2 = 1F - x1;
         final float z1 = 9F / ySize;
@@ -55,7 +51,7 @@ public enum IconSlide implements Slide {
         final float[] zs = {0F, z1, z2, 1F};
         final float[] us = {0F, u1, u2, 1F};
         final float[] vs = {0F, u1, u2, 1F};
-        collector.submitCustomGeometry(poseStack, backgroundType, (pose, consumer) -> {
+        collector.submitCustomGeometry(poseStack, BACKGROUND_RENDER_TYPE, (pose, consumer) -> {
             for (int ix = 0; ix < 3; ix++) {
                 for (int iz = 0; iz < 3; iz++) {
                     addQuad(consumer, pose, xs[ix], xs[ix + 1], zs[iz], zs[iz + 1],

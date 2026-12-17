@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.teacon.slides.Slideshow;
 import org.teacon.slides.packet.OpenMenuPayload;
 
@@ -26,27 +27,31 @@ import java.util.Set;
 
 @NullMarked
 public final class ProjectorBlockEntity extends BlockEntity implements ExtendedMenuProvider<OpenMenuPayload> {
-    private ProjectorBlockEntityData projectorBlockEntityData;
+    private ProjectorBlockEntityData projectorBlockEntityData = ProjectorBlockEntityData.DEFAULT;
+
+    private ProjectorBlockEntity(BlockPos blockPos, BlockState blockState) {
+        super(Slideshow.PROJECTOR_BLOCK_ENTITY, blockPos, blockState);
+    }
 
     public static BlockEntityType<ProjectorBlockEntity> create() {
         return new BlockEntityType<>(ProjectorBlockEntity::new, Set.of(Slideshow.PROJECTOR));
     }
 
-    private ProjectorBlockEntity(BlockPos blockPos, BlockState blockState) {
-        super(Slideshow.PROJECTOR_BLOCK_ENTITY, blockPos, blockState);
-        this.projectorBlockEntityData = new ProjectorBlockEntityData();
-    }
-
-    public void setProjectorBlockEntityData(ProjectorBlockEntityData projectorBlockEntityData) {
+    public void setClientData(ProjectorBlockEntityData projectorBlockEntityData) {
         this.projectorBlockEntityData = projectorBlockEntityData;
     }
 
-    public void setProjectorBlockEntityData(ProjectorBlockEntityData projectorBlockEntityData, ProjectorBlock.InternalRotation rotation) {
+    public void setServerData(ProjectorBlockEntityData projectorBlockEntityData, ProjectorBlock.InternalRotation rotation) {
         if (level != null && !level.isClientSide()) {
             this.projectorBlockEntityData = projectorBlockEntityData;
             this.setChanged();
-            BlockState blockState = this.getBlockState().setValue(ProjectorBlock.ROTATION, rotation);
-            this.level.setBlockAndUpdate(this.getBlockPos(), blockState);
+            BlockState oldState = this.getBlockState();
+            BlockState newState = oldState.setValue(ProjectorBlock.ROTATION, rotation);
+            if (newState != oldState) {
+                this.level.setBlockAndUpdate(this.getBlockPos(), newState);
+            } else {
+                this.level.sendBlockUpdated(this.getBlockPos(), oldState, newState, ProjectorBlock.UPDATE_CLIENTS);
+            }
         }
     }
 
@@ -57,22 +62,23 @@ public final class ProjectorBlockEntity extends BlockEntity implements ExtendedM
     @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
-        output.putString("ImageLocation", this.projectorBlockEntityData.getLocation());
-        output.putInt("Color", this.projectorBlockEntityData.getColor());
-        output.putFloat("Width", this.projectorBlockEntityData.getWidth());
-        output.putFloat("Height", this.projectorBlockEntityData.getHeight());
-        output.putFloat("OffsetX", this.projectorBlockEntityData.getOffsetX());
-        output.putFloat("OffsetY", this.projectorBlockEntityData.getOffsetY());
-        output.putFloat("OffsetZ", this.projectorBlockEntityData.getOffsetZ());
-        output.putBoolean("DoubleSided", this.projectorBlockEntityData.isDoubleSided());
-        output.putBoolean("KeepAspectRatio", this.projectorBlockEntityData.isKeepAspectRatio());
+        ProjectorBlockEntityData data = this.projectorBlockEntityData;
+        output.putString("ImageLocation", data.location());
+        output.putInt("Color", data.color());
+        output.putFloat("Width", data.width());
+        output.putFloat("Height", data.height());
+        output.putFloat("OffsetX", data.offsetX());
+        output.putFloat("OffsetY", data.offsetY());
+        output.putFloat("OffsetZ", data.offsetZ());
+        output.putBoolean("DoubleSided", data.doubleSided());
+        output.putBoolean("KeepAspectRatio", data.keepAspectRatio());
     }
 
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
         String location = input.getStringOr("ImageLocation", "");
-        if (location.length() > ProjectorBlockEntityData.MAX_LOCATION_LENGTH) {
+        if (!ProjectorBlockEntityData.isValidLocation(location)) {
             location = "";
         }
         float width = input.getFloatOr("Width", 1.0F);
@@ -95,15 +101,11 @@ public final class ProjectorBlockEntity extends BlockEntity implements ExtendedM
         if (!ProjectorBlockEntityData.isValidOffset(offsetZ)) {
             offsetZ = 0.0F;
         }
-        this.projectorBlockEntityData.setLocation(location);
-        this.projectorBlockEntityData.setColor(input.getIntOr("Color", 0xFFFFFFFF));
-        this.projectorBlockEntityData.setWidth(width);
-        this.projectorBlockEntityData.setHeight(height);
-        this.projectorBlockEntityData.setOffsetX(offsetX);
-        this.projectorBlockEntityData.setOffsetY(offsetY);
-        this.projectorBlockEntityData.setOffsetZ(offsetZ);
-        this.projectorBlockEntityData.setDoubleSided(input.getBooleanOr("DoubleSided", true));
-        this.projectorBlockEntityData.setKeepAspectRatio(input.getBooleanOr("KeepAspectRatio", true));
+        int color = input.getIntOr("Color", 0xFFFFFFFF);
+        boolean doubleSided = input.getBooleanOr("DoubleSided", true);
+        boolean keepAspectRatio = input.getBooleanOr("KeepAspectRatio", true);
+        this.projectorBlockEntityData = new ProjectorBlockEntityData(location, color, width, height,
+                offsetX, offsetY, offsetZ, doubleSided, keepAspectRatio);
     }
 
     @Override
@@ -131,26 +133,36 @@ public final class ProjectorBlockEntity extends BlockEntity implements ExtendedM
         return new OpenMenuPayload(this.getBlockPos());
     }
 
-    public static class ProjectorBlockEntityData {
+    public record ProjectorBlockEntityData(String location, int color, float width, float height, float offsetX,
+                                           float offsetY, float offsetZ, boolean doubleSided, boolean keepAspectRatio) {
         public static final int MAX_LOCATION_LENGTH = 512;
-        public static final float MAX_DIMENSION = 1_000_000.0F;
-        public static final float MAX_OFFSET = 1_000_000.0F;
+        public static final float MAX_DIMENSION = 1000000.0F;
+        public static final float MAX_OFFSET = 1000000.0F;
+        public static final ProjectorBlockEntityData DEFAULT = new ProjectorBlockEntityData("", 0xFFFFFFFF, 1.0F, 1.0F, 0.0F, 0.0F, 0.0F, true, true);
 
-        private String mLocation = "";
-        private int mColor = 0xFFFFFFFF;
-        private float mWidth = 1;
-        private float mHeight = 1;
-        private float mOffsetX = 0;
-        private float mOffsetY = 0;
-        private float mOffsetZ = 0;
-        private boolean mKeepAspectRatio = true;
-        private boolean mDoubleSided = true;
-
-        public ProjectorBlockEntityData() {
+        public ProjectorBlockEntityData {
+            if (!isValidLocation(location)) {
+                throw new IllegalArgumentException("Invalid projector image location");
+            }
+            if (!isValidDimension(width)) {
+                throw new IllegalArgumentException("Invalid projector width: " + width);
+            }
+            if (!isValidDimension(height)) {
+                throw new IllegalArgumentException("Invalid projector height: " + height);
+            }
+            if (!isValidOffset(offsetX)) {
+                throw new IllegalArgumentException("Invalid projector X offset: " + offsetX);
+            }
+            if (!isValidOffset(offsetY)) {
+                throw new IllegalArgumentException("Invalid projector Y offset: " + offsetY);
+            }
+            if (!isValidOffset(offsetZ)) {
+                throw new IllegalArgumentException("Invalid projector Z offset: " + offsetZ);
+            }
         }
 
-        public static boolean isValidLocation(String location) {
-            if (location.length() > MAX_LOCATION_LENGTH) {
+        public static boolean isValidLocation(@Nullable String location) {
+            if (location == null || location.length() > MAX_LOCATION_LENGTH) {
                 return false;
             }
             if (location.isEmpty()) {
@@ -174,92 +186,6 @@ public final class ProjectorBlockEntity extends BlockEntity implements ExtendedM
 
         public static boolean isValidOffset(float value) {
             return Float.isFinite(value) && Math.abs(value) <= MAX_OFFSET;
-        }
-
-        public ProjectorBlockEntityData copy() {
-            ProjectorBlockEntityData copy = new ProjectorBlockEntityData();
-            copy.setLocation(mLocation);
-            copy.setColor(mColor);
-            copy.setWidth(mWidth);
-            copy.setHeight(mHeight);
-            copy.setOffsetX(mOffsetX);
-            copy.setOffsetY(mOffsetY);
-            copy.setOffsetZ(mOffsetZ);
-            copy.setKeepAspectRatio(mKeepAspectRatio);
-            copy.setDoubleSided(mDoubleSided);
-            return copy;
-        }
-
-        public String getLocation() {
-            return mLocation;
-        }
-
-        public int getColor() {
-            return mColor;
-        }
-
-        public float getWidth() {
-            return mWidth;
-        }
-
-        public float getHeight() {
-            return mHeight;
-        }
-
-        public float getOffsetX() {
-            return mOffsetX;
-        }
-
-        public float getOffsetY() {
-            return mOffsetY;
-        }
-
-        public float getOffsetZ() {
-            return mOffsetZ;
-        }
-
-        public boolean isKeepAspectRatio() {
-            return mKeepAspectRatio;
-        }
-
-        public boolean isDoubleSided() {
-            return mDoubleSided;
-        }
-
-        public void setLocation(String mLocation) {
-            this.mLocation = mLocation;
-        }
-
-        public void setColor(int mColor) {
-            this.mColor = mColor;
-        }
-
-        public void setWidth(float mWidth) {
-            this.mWidth = mWidth;
-        }
-
-        public void setHeight(float mHeight) {
-            this.mHeight = mHeight;
-        }
-
-        public void setOffsetX(float mOffsetX) {
-            this.mOffsetX = mOffsetX;
-        }
-
-        public void setOffsetY(float mOffsetY) {
-            this.mOffsetY = mOffsetY;
-        }
-
-        public void setOffsetZ(float mOffsetZ) {
-            this.mOffsetZ = mOffsetZ;
-        }
-
-        public void setKeepAspectRatio(boolean mKeepAspectRatio) {
-            this.mKeepAspectRatio = mKeepAspectRatio;
-        }
-
-        public void setDoubleSided(boolean mDoubleSided) {
-            this.mDoubleSided = mDoubleSided;
         }
     }
 }

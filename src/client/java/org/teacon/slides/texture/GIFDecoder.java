@@ -25,14 +25,7 @@ import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 
-/**
- * GIF decoder that created with compressed data and decode frame by frame,
- * GIFDecoder is not thread safe, but can be locked and use across threads.
- *
- * @author BloCamLimb
- */
 public final class GIFDecoder {
-
     public static volatile int sDefaultDelayMillis = 40;
 
     private final ByteBuffer mBuf;
@@ -43,12 +36,12 @@ public final class GIFDecoder {
     private final int mScreenWidth;
     private final int mScreenHeight;
     @Nullable
-    private final byte[] mGlobalPalette; // rgba0 rgba1 ...
-    private final byte[] mImage; // rgba0 rgba1 ...
+    private final byte[] mGlobalPalette;
+    private final byte[] mImage;
 
     @Nullable
-    private byte[] mTmpPalette; // rgba0 rgba1 ...
-    private final byte[] mTmpImage; // index0 index1 ...
+    private byte[] mTmpPalette;
+    private final byte[] mTmpImage;
 
     private final int[] mTmpInterlace;
 
@@ -96,9 +89,6 @@ public final class GIFDecoder {
         return mScreenHeight;
     }
 
-    /**
-     * @return the frame delay in milliseconds
-     */
     public int decodeNextFrame(ByteBuffer pixels) throws IOException {
         int imageControlCode = syncNextFrame();
 
@@ -108,7 +98,6 @@ public final class GIFDecoder {
 
         int left = readShort(), top = readShort(), width = readShort(), height = readShort();
 
-        // check if the image is in the virtual screen boundaries
         if (width <= 0 || height <= 0
                 || left + width > mScreenWidth || top + height > mScreenHeight) {
             throw new IOException("Invalid GIF frame bounds: " + left + ", " + top + ", " + width + "x" + height);
@@ -132,7 +121,7 @@ public final class GIFDecoder {
             throw new IOException("Missing GIF palette");
         }
 
-        int delayTime = imageControlCode & 0xFFFF; // frame duration in centi-seconds
+        int delayTime = imageControlCode & 0xFFFF;
 
         int disposalCode = (imageControlCode >>> 26) & 7;
         decodeImage(mTmpImage, width, height,
@@ -147,7 +136,6 @@ public final class GIFDecoder {
 
     @Nonnull
     private byte[] readPalette(int size, int transparentIndex, @Nullable byte[] palette) throws IOException {
-        // max size is 256, flatten the array [r0 g0 b0 a0 r1 g1 b1 a1 ...]
         if (palette == null) {
             palette = new byte[size * 4];
         }
@@ -165,20 +153,19 @@ public final class GIFDecoder {
 
     public void skipExtension() throws IOException {
         for (int blockSize = readByte();
-             blockSize != 0; // Block Terminator
+             blockSize != 0;
              blockSize = readByte()) {
             skipBytes(blockSize);
         }
     }
 
-    // returns ((packedField & 0x1F) << 24) + (transparentIndexIndex << 16) + delayTime;
     private int readControlCode() throws IOException {
         int blockSize = readByte();
         int packedField = readByte();
         int delayTime = readShort();
         int transparentIndex = readByte();
 
-        if (blockSize != 4 || readByte() != 0) { // Block Terminator
+        if (blockSize != 4 || readByte() != 0) {
             throw new IOException();
         }
         return ((packedField & 0x1F) << 24) + (transparentIndex << 16) + delayTime;
@@ -187,27 +174,25 @@ public final class GIFDecoder {
     private int syncNextFrame() throws IOException {
         int controlData = 0;
         boolean restarted = false;
-        // @formatter:off
-        for (;;) {
-            // @formatter:on
+
+        for (; ; ) {
             int ch = read();
             switch (ch) {
-                case 0x2C -> { // Image Separator
+                case 0x2C -> {
                     return controlData;
                 }
-                case 0x21 -> { // Extension Introducer
-                    if (readByte() == 0xF9) { // Graphic Control Extension
+                case 0x21 -> {
+                    if (readByte() == 0xF9) {
                         controlData = readControlCode();
                     } else {
                         skipExtension();
                     }
                 }
-                case -1, 0x3B -> {  // EOF or Trailer
+                case -1, 0x3B -> {
                     if (restarted) {
-                        // Dead loop or no data
                         return -1;
                     }
-                    mBuf.position(mHeaderPos); // Return to beginning
+                    mBuf.position(mHeaderPos);
                     controlData = 0;
                     restarted = true;
                 }
@@ -216,7 +201,6 @@ public final class GIFDecoder {
         }
     }
 
-    // Decode the one frame of GIF form the input stream using internal LZWDecoder class
     private void decodeImage(byte[] image, int width, int height, @Nullable int[] interlace) throws IOException {
         final LZWDecoder dec = mDec;
         int minimumCodeSize = readByte();
@@ -225,11 +209,10 @@ public final class GIFDecoder {
         }
         byte[] data = dec.setData(mBuf, minimumCodeSize);
         int y = 0, iPos = 0, xr = width;
-        // @formatter:off
-        for (;;) {
-            // @formatter:on
+
+        for (; ; ) {
             int len = dec.readString();
-            if (len == -1) { // end of stream
+            if (len == -1) {
                 skipExtension();
                 return;
             }
@@ -239,7 +222,7 @@ public final class GIFDecoder {
                 iPos += ax;
                 pos += ax;
                 if ((xr -= ax) == 0) {
-                    if (++y == height) { // image is full
+                    if (++y == height) {
                         skipExtension();
                         return;
                     }
@@ -251,7 +234,6 @@ public final class GIFDecoder {
         }
     }
 
-    // computes row re-index for interlaced case
     @Nonnull
     private int[] computeInterlaceReIndex(int height, int[] data) {
         int pos = 0;
@@ -262,8 +244,6 @@ public final class GIFDecoder {
         return data;
     }
 
-    // GIF specification states that restore to background should fill the frame
-    // with background color, but actually all modern programs fill with transparent color.
     private void restoreToBackground(byte[] image, int left, int top, int width, int height) {
         for (int y = 0; y < height; ++y) {
             int iPos = ((top + y) * mScreenWidth + left) * 4;
@@ -283,7 +263,7 @@ public final class GIFDecoder {
                 throw new IOException("Invalid GIF palette index: " + index);
             }
         }
-        // Restore to previous
+
         if (disposalCode == 3) {
             pixels.put(mImage);
             for (int y = 0; y < height; ++y) {
@@ -329,7 +309,7 @@ public final class GIFDecoder {
             }
 
             pixels.put(image).rewind();
-            // Restore to background color
+
             if (disposalCode == 2) {
                 restoreToBackground(mImage, left, top, width, height);
             }
