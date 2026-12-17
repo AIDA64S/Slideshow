@@ -47,7 +47,6 @@ public final class ProjectorBlockEntity extends BlockEntity implements ExtendedM
             this.setChanged();
             BlockState blockState = this.getBlockState().setValue(ProjectorBlock.ROTATION, rotation);
             this.level.setBlockAndUpdate(this.getBlockPos(), blockState);
-            this.level.sendBlockUpdated(this.getBlockPos(), this.getBlockState(), blockState, ProjectorBlock.UPDATE_CLIENTS);
         }
     }
 
