@@ -66,18 +66,11 @@ public final class ConfigScreen extends Screen {
     protected void init() {
         addRenderableWidget(createToggleButton());
         addRenderableWidget(createHostField());
-        addRenderableWidget(createIntegerField(3, CONFIG_PORT, this.port, "8080", MAX_PORT_LENGTH,
-                Config.MIN_PORT, Config.MAX_PORT, value -> this.port = value));
-        addRenderableWidget(createIntegerField(4, CONFIG_VIEW_DISTANCE, this.viewDistance, "256", 3,
-                1, Config.MAX_VIEW_DISTANCE, value -> this.viewDistance = value));
-        addRenderableWidget(createIntegerField(5, CONFIG_ASYNC_THREADS, this.asyncDecodeThreads, "2", 2,
-                Config.MIN_ASYNC_DECODE_THREADS, Config.MAX_ASYNC_DECODE_THREADS,
-                value -> this.asyncDecodeThreads = value));
-        addRenderableWidget(createIntegerField(6, CONFIG_ASYNC_MEMORY, this.asyncDecodeMemoryMB, "128", 4,
-                Config.MIN_ASYNC_DECODE_MEMORY_MB, Config.MAX_ASYNC_DECODE_MEMORY_MB,
-                value -> this.asyncDecodeMemoryMB = value));
-        addRenderableWidget(createIntegerField(7, CONFIG_MAX_TEXTURE_SIZE, this.maxTextureSize, "4096", 4,
-                Config.MIN_MAX_TEXTURE_SIZE, Config.MAX_MAX_TEXTURE_SIZE, value -> this.maxTextureSize = value));
+        addRenderableWidget(createIntegerField(3, CONFIG_PORT, this.port, "8080", MAX_PORT_LENGTH, Config.MIN_PORT, Config.MAX_PORT, value -> this.port = value));
+        addRenderableWidget(createIntegerField(4, CONFIG_VIEW_DISTANCE, this.viewDistance, "256", 3, 1, Config.MAX_VIEW_DISTANCE, value -> this.viewDistance = value));
+        addRenderableWidget(createIntegerField(5, CONFIG_ASYNC_THREADS, this.asyncDecodeThreads, "2", 2, Config.MIN_ASYNC_DECODE_THREADS, Config.MAX_ASYNC_DECODE_THREADS, value -> this.asyncDecodeThreads = value));
+        addRenderableWidget(createIntegerField(6, CONFIG_ASYNC_MEMORY, this.asyncDecodeMemoryMB, "128", 4, Config.MIN_ASYNC_DECODE_MEMORY_MB, Config.MAX_ASYNC_DECODE_MEMORY_MB, value -> this.asyncDecodeMemoryMB = value));
+        addRenderableWidget(createIntegerField(7, CONFIG_MAX_TEXTURE_SIZE, this.maxTextureSize, "4096", 4, Config.MIN_MAX_TEXTURE_SIZE, Config.MAX_MAX_TEXTURE_SIZE, value -> this.maxTextureSize = value));
     }
 
     private Button createToggleButton() {
@@ -89,8 +82,7 @@ public final class ConfigScreen extends Screen {
     }
 
     private EditBox createHostField() {
-        final EditBox field = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(2),
-                BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_HOST);
+        final EditBox field = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(2), BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, CONFIG_HOST);
         field.setValue(this.host);
         field.setResponder(text -> {
             field.setSuggestion(StringUtils.isEmpty(text) ? "localhost" : "");
@@ -105,10 +97,8 @@ public final class ConfigScreen extends Screen {
         return field;
     }
 
-    private EditBox createIntegerField(int row, Component title, int initialValue, String suggestion,
-                                       int maxLength, int minValue, int maxValue, IntConsumer setter) {
-        final EditBox field = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(row),
-                BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, title);
+    private EditBox createIntegerField(int row, Component title, int initialValue, String suggestion, int maxLength, int minValue, int maxValue, IntConsumer setter) {
+        final EditBox field = new EditBox(this.font, width - (SQUARE_SIZE * 10) - BUTTON_WIDTH, rowY(row), BUTTON_WIDTH - TEXT_PADDING + (SQUARE_SIZE * 9), SQUARE_SIZE, title);
         field.setValue(String.valueOf(initialValue));
         field.setResponder(text -> {
             field.setSuggestion(StringUtils.isEmpty(text) ? suggestion : "");
@@ -145,10 +135,7 @@ public final class ConfigScreen extends Screen {
     @Override
     public void onClose() {
         this.minecraft.setScreenAndShow(parent);
-        Config.Values values = this.isChanged
-                ? new Config.Values(this.proxySwitch, this.host, this.port, this.viewDistance,
-                this.asyncDecodeThreads, this.asyncDecodeMemoryMB, this.maxTextureSize)
-                : null;
+        Config.Values values = this.isChanged ? new Config.Values(this.proxySwitch, this.host, this.port, this.viewDistance, this.asyncDecodeThreads, this.asyncDecodeMemoryMB, this.maxTextureSize) : null;
         Config.commitAsync(this.isChanged, values, SlideDecodeService::onConfigChanged);
     }
 }

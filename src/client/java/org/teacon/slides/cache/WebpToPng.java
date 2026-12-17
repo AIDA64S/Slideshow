@@ -39,8 +39,7 @@ public final class WebpToPng {
             webpReader.setInput(inputStream);
             int width = webpReader.getWidth(0);
             int height = webpReader.getHeight(0);
-            if (width <= 0 || height <= 0
-                    || width > TextureProvider.MAX_TEXTURE_SIZE || height > TextureProvider.MAX_TEXTURE_SIZE) {
+            if (width <= 0 || height <= 0 || width > TextureProvider.MAX_TEXTURE_SIZE || height > TextureProvider.MAX_TEXTURE_SIZE) {
                 return webp;
             }
             BufferedImage image = webpReader.read(0);

@@ -40,8 +40,7 @@ public final class ImageCache {
     private static final long SHUTDOWN_TIMEOUT_SECONDS = 5L;
     private static final int READ_BUFFER_SIZE = 8192;
     private static final int IO_THREADS = Math.clamp(Runtime.getRuntime().availableProcessors(), 2, 4);
-    private static final CacheConfig CONFIG =
-            CacheConfig.custom().setMaxObjectSize(MAX_CACHE_OBJECT_SIZE).setSharedCache(false).build();
+    private static final CacheConfig CONFIG = CacheConfig.custom().setMaxObjectSize(MAX_CACHE_OBJECT_SIZE).setSharedCache(false).build();
     private static final String DEFAULT_REFERER = "https://github.com/AIDA64S/Slideshow";
     private static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.11 (KHTML, like Gecko) Chrome/23.0.1271.95 Safari/537.11";
 
