@@ -23,5 +23,6 @@
   "gui.slide_show.config.view_distance": "Max View Distance",
   "gui.slide_show.config.async_decode_threads": "Decode Thread Pool Size",
   "gui.slide_show.config.async_decode_memory": "Decode Off-Heap Memory Limit (MB)",
-  "gui.slide_show.config.max_texture_size": "Max Static Texture Size"
+  "gui.slide_show.config.max_texture_size": "Max Static Texture Size",
+  "gui.slide_show.config.max_gif_size": "Max GIF Size"
 }

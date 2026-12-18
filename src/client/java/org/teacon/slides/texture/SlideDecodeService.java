@@ -206,11 +206,21 @@ public final class SlideDecodeService {
                 boolean gif = GIFDecoder.checkMagic(request.data);
                 ImageHeaderParser.Dimensions dimensions = gif
                         ? ImageHeaderParser.readGif(request.data) : ImageHeaderParser.read(request.data);
-                if (dimensions != null && (dimensions.width() > TextureProvider.MAX_TEXTURE_SIZE
-                        || dimensions.height() > TextureProvider.MAX_TEXTURE_SIZE)) {
-                    String message = "Image is too big: " + dimensions.width() + "x" + dimensions.height();
-                    Slideshow.LOGGER.warn("Failed to generate texture: {}", message);
-                    throw new IOException(message);
+                if (dimensions != null) {
+                    String tooBigMessage = null;
+                    if (gif) {
+                        int maxGifSize = maxGifSize();
+                        if (dimensions.width() > maxGifSize || dimensions.height() > maxGifSize) {
+                            tooBigMessage = gifTooBigMessage(dimensions.width(), dimensions.height(), maxGifSize);
+                        }
+                    } else if (dimensions.width() > TextureProvider.MAX_TEXTURE_SIZE
+                            || dimensions.height() > TextureProvider.MAX_TEXTURE_SIZE) {
+                        tooBigMessage = "Image is too big: " + dimensions.width() + "x" + dimensions.height();
+                    }
+                    if (tooBigMessage != null) {
+                        Slideshow.LOGGER.warn("Failed to generate texture: {}", tooBigMessage);
+                        throw new IOException(tooBigMessage);
+                    }
                 }
                 long requiredBytes = dimensions == null ? estimateUnknownBytes(request.data.length)
                         : gif ? estimateGifBytes(dimensions.width(), dimensions.height(), request.data.length)
@@ -286,6 +296,10 @@ public final class SlideDecodeService {
             }
             if (width > TextureProvider.MAX_TEXTURE_SIZE || height > TextureProvider.MAX_TEXTURE_SIZE) {
                 throw new IOException("Image is too big: " + width + "x" + height);
+            }
+            int maxGifSize = maxGifSize();
+            if (width > maxGifSize || height > maxGifSize) {
+                throw new IOException(gifTooBigMessage(width, height, maxGifSize));
             }
             long requiredBytes = estimateGifBytes(width, height, data.length);
             if (expected != null) {
@@ -489,6 +503,15 @@ public final class SlideDecodeService {
             total += w * h * 4L;
         }
         return total + Math.max(0, dataLength);
+    }
+
+    private static int maxGifSize() {
+        int configured = Math.clamp(Config.getMaxGifSize(), Config.MIN_MAX_GIF_SIZE, Config.MAX_MAX_GIF_SIZE);
+        return Math.min(configured, TextureProvider.MAX_TEXTURE_SIZE);
+    }
+
+    private static String gifTooBigMessage(int width, int height, int maxGifSize) {
+        return "GIF is too big: " + width + "x" + height + " (limit " + maxGifSize + ")";
     }
 
     private static long estimateGifBytes(int width, int height, int dataLength) {

@@ -5,6 +5,8 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
@@ -15,10 +17,16 @@ import org.teacon.slides.projector.ProjectorBlock;
 import org.teacon.slides.projector.ProjectorBlockEntity;
 import org.teacon.slides.slide.Slide;
 
+import java.util.Map;
+import java.util.Objects;
+import java.util.WeakHashMap;
+
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED;
 
 @NullMarked
 public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEntity, ProjectorRenderState> {
+    private final Map<ProjectorBlockEntity, CachedProjector> mCache = new WeakHashMap<>();
+
     public ProjectorRenderer() {
     }
 
@@ -36,12 +44,19 @@ public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlo
         int color = data.color();
         boolean isPowered = blockState.getValue(POWERED);
         boolean isTransparent = (color & 0xFF000000) == 0;
-        Slide slide = isPowered || isTransparent ? null : SlideState.getSlide(data.location());
+        if (isPowered || isTransparent) {
+            state.active = false;
+            state.slide = null;
+            return;
+        }
+        CachedProjector cached = mCache.computeIfAbsent(blockEntity, _ -> new CachedProjector());
+        Slide slide = cached.getSlide(data.location());
         if (slide == null) {
             state.active = false;
             state.slide = null;
             return;
         }
+        Direction facing = blockState.getValue(BlockStateProperties.FACING);
         ProjectorBlock.InternalRotation rotation = blockState.getValue(ProjectorBlock.ROTATION);
         boolean flipped = rotation.isFlipped();
         boolean doubleSided = data.doubleSided();
@@ -53,13 +68,9 @@ public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlo
         state.color = color;
         state.front = flipped || doubleSided;
         state.back = !flipped || doubleSided;
-        state.facing = blockState.getValue(BlockStateProperties.FACING);
         state.rotation = rotation;
-        state.offsetX = data.offsetX();
-        state.offsetY = data.offsetY();
-        state.offsetZ = data.offsetZ();
         state.partialTick = partialTick;
-        state.updateTransform(state.blockPos);
+        state.updateTransform(cached.getTransform(blockEntity.getBlockPos(), facing, rotation, data));
     }
 
     @Override
@@ -84,5 +95,45 @@ public final class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlo
     @Override
     public int getViewDistance() {
         return Config.getViewDistance();
+    }
+
+    private static final class CachedProjector {
+        private @Nullable String mSlideLocation;
+        private @Nullable SlideState mSlideState;
+        private @Nullable ProjectorTransform mTransform;
+        private ProjectorBlockEntity.@Nullable ProjectorBlockEntityData mTransformData;
+        private @Nullable Direction mFacing;
+        private ProjectorBlock.@Nullable InternalRotation mRotation;
+        private @Nullable BlockPos mBlockPos;
+
+        @Nullable
+        Slide getSlide(String location) {
+            if (location.isEmpty()) {
+                return null;
+            }
+            SlideState slideState = mSlideState;
+            if (slideState == null || !location.equals(mSlideLocation) || slideState.isRetired()) {
+                slideState = SlideState.getState(location);
+                mSlideLocation = location;
+                mSlideState = slideState;
+            }
+            return slideState.getWithUpdate();
+        }
+
+        ProjectorTransform getTransform(BlockPos blockPos, Direction facing, ProjectorBlock.InternalRotation rotation,
+                                        ProjectorBlockEntity.ProjectorBlockEntityData data) {
+            ProjectorTransform transform = mTransform;
+            if (transform == null || mTransformData != data || mFacing != facing || mRotation != rotation
+                    || !Objects.equals(blockPos, mBlockPos)) {
+                transform = ProjectorTransform.create(blockPos, facing, rotation,
+                        data.width(), data.height(), data.offsetX(), data.offsetY(), data.offsetZ());
+                mTransform = transform;
+                mTransformData = data;
+                mFacing = facing;
+                mRotation = rotation;
+                mBlockPos = blockPos;
+            }
+            return transform;
+        }
     }
 }

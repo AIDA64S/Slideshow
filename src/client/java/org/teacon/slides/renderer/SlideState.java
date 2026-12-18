@@ -28,6 +28,7 @@ public final class SlideState {
     private State mState;
     private final AtomicReference<CompletableFuture<TextureProvider>> mPendingTexture = new AtomicReference<>();
     private volatile boolean mCancelled;
+    private volatile boolean mRetired;
     private int mCounter;
 
     private SlideState(String location) {
@@ -88,6 +89,7 @@ public final class SlideState {
         Minecraft.getInstance().execute(() -> {
             ConcurrentHashMap<String, SlideState> map = sCache.getAndSet(new ConcurrentHashMap<>());
             map.values().forEach(s -> {
+                s.mRetired = true;
                 s.cancelLoading();
                 s.mSlide.close();
             });
@@ -104,12 +106,21 @@ public final class SlideState {
         if (location.isEmpty()) {
             return null;
         }
+        return getState(location).getWithUpdate();
+    }
+
+    @Nonnull
+    static SlideState getState(@Nonnull String location) {
         ConcurrentHashMap<String, SlideState> map = sCache.getAcquire();
         SlideState state = map.get(location);
         if (state == null) {
             state = map.computeIfAbsent(location, SlideState::new);
         }
-        return state.getWithUpdate();
+        return state;
+    }
+
+    boolean isRetired() {
+        return mRetired;
     }
 
     @Nullable
@@ -135,7 +146,7 @@ public final class SlideState {
     }
 
     @Nonnull
-    private Slide getWithUpdate() {
+    Slide getWithUpdate() {
         if (mState == State.LOADING || mState == State.LOADED) {
             mCounter = RECYCLE_SECONDS;
         }
@@ -144,6 +155,7 @@ public final class SlideState {
 
     private boolean update() {
         if (--mCounter < 0) {
+            mRetired = true;
             Minecraft.getInstance().execute(() -> {
                 if (mState == State.LOADED) {
                     assert mSlide instanceof ImageSlide;

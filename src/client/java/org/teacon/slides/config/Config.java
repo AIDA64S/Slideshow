@@ -29,6 +29,8 @@ public final class Config {
     public static final int MAX_ASYNC_DECODE_MEMORY_MB = 2048;
     public static final int MIN_MAX_TEXTURE_SIZE = 64;
     public static final int MAX_MAX_TEXTURE_SIZE = 4096;
+    public static final int MIN_MAX_GIF_SIZE = 64;
+    public static final int MAX_MAX_GIF_SIZE = 4096;
 
     private static final String PROXY_SWITCH = "proxySwitch";
     private static final String HOST = "host";
@@ -37,7 +39,8 @@ public final class Config {
     private static final String ASYNC_DECODE_THREADS = "asyncDecodeThreads";
     private static final String ASYNC_DECODE_MEMORY_MB = "asyncDecodeMemoryMB";
     private static final String MAX_TEXTURE_SIZE = "maxTextureSize";
-    private static final Values DEFAULT_VALUES = new Values(false, "localhost", 8080, 256, 2, 128, 4096);
+    private static final String MAX_GIF_SIZE = "maxGifSize";
+    private static final Values DEFAULT_VALUES = new Values(false, "localhost", 8080, 256, 2, 128, 4096, 1024);
     private static volatile Snapshot SNAPSHOT = new Snapshot(DEFAULT_VALUES, null);
     private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path CONFIG_PATH = Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("slideshow.json");
@@ -71,6 +74,10 @@ public final class Config {
         return SNAPSHOT.values().maxTextureSize();
     }
 
+    public static int getMaxGifSize() {
+        return SNAPSHOT.values().maxGifSize();
+    }
+
     public static void refreshProperties() {
         Slideshow.LOGGER.info("Refreshed Slideshow mod config");
         JsonObject jsonConfig = null;
@@ -86,8 +93,8 @@ public final class Config {
         }
         Values values = jsonConfig == null ? SNAPSHOT.values() : parseConfig(jsonConfig, SNAPSHOT.values());
         publish(values);
-        Slideshow.LOGGER.info("Multithreaded decoding loaded: threads={}, memory={}MB, maxTextureSize={}",
-                values.asyncDecodeThreads(), values.asyncDecodeMemoryMB(), values.maxTextureSize());
+        Slideshow.LOGGER.info("Multithreaded decoding loaded: threads={}, memory={}MB, maxTextureSize={}, maxGifSize={}",
+                values.asyncDecodeThreads(), values.asyncDecodeMemoryMB(), values.maxTextureSize(), values.maxGifSize());
     }
 
     private static Values parseConfig(JsonObject jsonConfig, Values current) {
@@ -144,7 +151,15 @@ public final class Config {
             }
         } catch (Exception ignored) {
         }
-        return new Values(proxySwitch, host, port, viewDistance, asyncDecodeThreads, asyncDecodeMemoryMB, maxTextureSize);
+        int maxGifSize = current.maxGifSize();
+        try {
+            int value = jsonConfig.get(MAX_GIF_SIZE).getAsInt();
+            if (value >= MIN_MAX_GIF_SIZE && value <= MAX_MAX_GIF_SIZE) {
+                maxGifSize = value;
+            }
+        } catch (Exception ignored) {
+        }
+        return new Values(proxySwitch, host, port, viewDistance, asyncDecodeThreads, asyncDecodeMemoryMB, maxTextureSize, maxGifSize);
     }
 
     private static void publish(Values values) {
@@ -173,6 +188,7 @@ public final class Config {
         jsonConfig.addProperty(ASYNC_DECODE_THREADS, values.asyncDecodeThreads());
         jsonConfig.addProperty(ASYNC_DECODE_MEMORY_MB, values.asyncDecodeMemoryMB());
         jsonConfig.addProperty(MAX_TEXTURE_SIZE, values.maxTextureSize());
+        jsonConfig.addProperty(MAX_GIF_SIZE, values.maxGifSize());
         return jsonConfig;
     }
 
@@ -217,7 +233,7 @@ public final class Config {
     }
 
     public record Values(boolean proxySwitch, String host, int port, int viewDistance, int asyncDecodeThreads,
-                         int asyncDecodeMemoryMB, int maxTextureSize) {
+                         int asyncDecodeMemoryMB, int maxTextureSize, int maxGifSize) {
         public Values {
             host = host.trim();
         }

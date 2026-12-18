@@ -23,5 +23,6 @@
   "gui.slide_show.config.view_distance": "最大可视距离",
   "gui.slide_show.config.async_decode_threads": "解码线程池大小",
   "gui.slide_show.config.async_decode_memory": "解码堆外内存上限（MB）",
-  "gui.slide_show.config.max_texture_size": "静态图最大纹理尺寸"
+  "gui.slide_show.config.max_texture_size": "静态图最大纹理尺寸",
+  "gui.slide_show.config.max_gif_size": "GIF 最大尺寸"
 }

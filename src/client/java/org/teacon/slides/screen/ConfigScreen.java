@@ -33,6 +33,7 @@ public final class ConfigScreen extends Screen {
     private static final Component CONFIG_ASYNC_THREADS = Component.translatable("gui.slide_show.config.async_decode_threads");
     private static final Component CONFIG_ASYNC_MEMORY = Component.translatable("gui.slide_show.config.async_decode_memory");
     private static final Component CONFIG_MAX_TEXTURE_SIZE = Component.translatable("gui.slide_show.config.max_texture_size");
+    private static final Component CONFIG_MAX_GIF_SIZE = Component.translatable("gui.slide_show.config.max_gif_size");
 
     private final Screen parent;
     private boolean proxySwitch;
@@ -42,6 +43,7 @@ public final class ConfigScreen extends Screen {
     private int asyncDecodeThreads;
     private int asyncDecodeMemoryMB;
     private int maxTextureSize;
+    private int maxGifSize;
     private boolean isChanged;
 
     public ConfigScreen(Screen parent) {
@@ -55,6 +57,7 @@ public final class ConfigScreen extends Screen {
         this.asyncDecodeThreads = values.asyncDecodeThreads();
         this.asyncDecodeMemoryMB = values.asyncDecodeMemoryMB();
         this.maxTextureSize = values.maxTextureSize();
+        this.maxGifSize = values.maxGifSize();
         this.isChanged = false;
     }
 
@@ -71,6 +74,7 @@ public final class ConfigScreen extends Screen {
         addRenderableWidget(createIntegerField(5, CONFIG_ASYNC_THREADS, this.asyncDecodeThreads, "2", 2, Config.MIN_ASYNC_DECODE_THREADS, Config.MAX_ASYNC_DECODE_THREADS, value -> this.asyncDecodeThreads = value));
         addRenderableWidget(createIntegerField(6, CONFIG_ASYNC_MEMORY, this.asyncDecodeMemoryMB, "128", 4, Config.MIN_ASYNC_DECODE_MEMORY_MB, Config.MAX_ASYNC_DECODE_MEMORY_MB, value -> this.asyncDecodeMemoryMB = value));
         addRenderableWidget(createIntegerField(7, CONFIG_MAX_TEXTURE_SIZE, this.maxTextureSize, "4096", 4, Config.MIN_MAX_TEXTURE_SIZE, Config.MAX_MAX_TEXTURE_SIZE, value -> this.maxTextureSize = value));
+        addRenderableWidget(createIntegerField(8, CONFIG_MAX_GIF_SIZE, this.maxGifSize, "1024", 4, Config.MIN_MAX_GIF_SIZE, Config.MAX_MAX_GIF_SIZE, value -> this.maxGifSize = value));
     }
 
     private Button createToggleButton() {
@@ -129,13 +133,14 @@ public final class ConfigScreen extends Screen {
         gui.text(this.font, CONFIG_ASYNC_THREADS, SQUARE_SIZE, rowY(5) + TEXT_PADDING, ARGB_WHITE, true);
         gui.text(this.font, CONFIG_ASYNC_MEMORY, SQUARE_SIZE, rowY(6) + TEXT_PADDING, ARGB_WHITE, true);
         gui.text(this.font, CONFIG_MAX_TEXTURE_SIZE, SQUARE_SIZE, rowY(7) + TEXT_PADDING, ARGB_WHITE, true);
+        gui.text(this.font, CONFIG_MAX_GIF_SIZE, SQUARE_SIZE, rowY(8) + TEXT_PADDING, ARGB_WHITE, true);
         super.extractRenderState(gui);
     }
 
     @Override
     public void onClose() {
         this.minecraft.setScreenAndShow(parent);
-        Config.Values values = this.isChanged ? new Config.Values(this.proxySwitch, this.host, this.port, this.viewDistance, this.asyncDecodeThreads, this.asyncDecodeMemoryMB, this.maxTextureSize) : null;
+        Config.Values values = this.isChanged ? new Config.Values(this.proxySwitch, this.host, this.port, this.viewDistance, this.asyncDecodeThreads, this.asyncDecodeMemoryMB, this.maxTextureSize, this.maxGifSize) : null;
         Config.commitAsync(this.isChanged, values, SlideDecodeService::onConfigChanged);
     }
 }
